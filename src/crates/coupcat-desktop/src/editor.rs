@@ -13,7 +13,7 @@ use std::path::Path;
 
 use concat_media::MediaInfo;
 use concat_project::commands::{ClipMove, ClipPatch, NewMedia, TrackFlag, TrimEdge};
-use concat_project::model::{ClipKind, MediaKind, Transition};
+use concat_project::model::{ClipKind, MediaKind, SpeedPoint, Transition};
 use concat_project::{Command, Editor};
 
 /// A clip as the UI draws it on the timeline.
@@ -789,6 +789,39 @@ pub fn set_speed(editor: &mut Editor, clip_id: &str, speed: f64) -> bool {
         .unwrap_or(false)
 }
 
+/// A clip's speed: its constant rate (the mean, under a curve), how long it
+/// runs and its curve, if it has one.
+pub struct SpeedState {
+    pub speed: f64,
+    pub duration: f64,
+    pub curve: Option<Vec<SpeedPoint>>,
+}
+
+pub fn speed_state(editor: &Editor, clip_id: &str) -> Option<SpeedState> {
+    editor.project().active().clip(clip_id).map(|c| SpeedState {
+        speed: c.speed,
+        duration: c.duration,
+        curve: c.speed_curve.clone(),
+    })
+}
+
+/// Give a clip a speed curve, the same stretch of source played along it, so
+/// its length changes. `None` returns it to normal speed.
+pub fn set_speed_curve(editor: &mut Editor, clip_id: &str, curve: Option<Vec<SpeedPoint>>) -> bool {
+    match curve {
+        Some(points) => editor
+            .apply(Command::SetClipSpeedCurve {
+                clip_id: clip_id.to_string(),
+                curve: Some(points),
+                ripple: false,
+            })
+            .map(|o| o.applied)
+            .unwrap_or(false),
+        // A constant rate set by hand removes the curve.
+        None => set_speed(editor, clip_id, 1.0),
+    }
+}
+
 pub fn set_preserve_pitch(editor: &mut Editor, clip_id: &str, on: bool) -> bool {
     patch_clip(
         editor,
@@ -1094,6 +1127,32 @@ mod inspector_tests {
         let ids: Vec<String> = view(&ed).clips.into_iter().map(|c| c.id).collect();
         assert_eq!(ids, vec![second]);
         assert!(!delete_clip(&mut ed, &first, &HashSet::new()));
+    }
+
+    #[test]
+    fn a_speed_curve_keeps_the_source_and_undoes_in_one_step() {
+        let Some((mut ed, id, _)) = with_video() else {
+            return;
+        };
+        let before = speed_state(&ed, &id).unwrap();
+        let source = before.duration * before.speed;
+        let hero = concat_project::speed::preset("hero");
+        assert!(set_speed_curve(&mut ed, &id, hero.clone()));
+        let after = speed_state(&ed, &id).unwrap();
+        assert_eq!(after.curve, hero);
+        assert!((after.duration * after.speed - source).abs() < 1e-6);
+        assert!((after.duration - before.duration).abs() > 0.01);
+        // The preview and the export are given the curve.
+        let clips = crate::text::clips(&ed, 1920, 1080);
+        assert!(clips.iter().any(|c| c.speed_curve.len() == 6));
+        assert!(set_speed_curve(&mut ed, &id, None));
+        let normal = speed_state(&ed, &id).unwrap();
+        assert!(normal.curve.is_none() && (normal.speed - 1.0).abs() < 1e-9);
+        assert!((normal.duration - source).abs() < 1e-6);
+        ed.undo();
+        assert_eq!(speed_state(&ed, &id).unwrap().curve, hero);
+        ed.undo();
+        assert!(speed_state(&ed, &id).unwrap().curve.is_none());
     }
 
     #[test]

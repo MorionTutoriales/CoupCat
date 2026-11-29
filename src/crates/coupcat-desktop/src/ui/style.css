@@ -482,6 +482,38 @@
     .insp-tabs { position: sticky; top: 0; z-index: 2; background: var(--bg, #14161c); }
     .insp-tabs .res-tab { flex: 1 1 auto; min-width: 0; padding: 10px 4px; font-size: 11px; white-space: nowrap; }
     .insp-sec { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+    .sp-modes { margin: 8px 14px 0; }
+    .sp-modes .res-tab { flex: 1; padding: 6px; font-size: 12px; }
+    .cv-shapes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 6px; }
+    .cv-shape {
+        display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0;
+        background: none; border: none; color: var(--muted); font-size: 10px; cursor: pointer; min-width: 0;
+    }
+    .cv-thumb {
+        width: 100%; height: 40px; display: flex; align-items: center; justify-content: center;
+        background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    }
+    .cv-shape.on .cv-thumb { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .cv-shape.on { color: var(--text); }
+    .cv-glyph { font-size: 18px; }
+    .cv-sliders line { stroke: var(--warn); stroke-width: 2; }
+    .cv-sliders circle { fill: var(--panel); stroke: var(--warn); stroke-width: 2; }
+    .cv-name { line-height: 1.2; text-align: center; }
+    .cv-line { fill: none; stroke: var(--warn); stroke-width: 2; stroke-linejoin: round; }
+    .cv-graph {
+        align-self: center; flex: none; cursor: crosshair; user-select: none;
+        background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+        box-sizing: content-box;
+    }
+    .cv-graph svg { display: block; pointer-events: none; }
+    .cv-grid { stroke: var(--line); stroke-dasharray: 3 3; }
+    .cv-grid.cv-one { stroke: var(--faint); }
+    .cv-label { fill: var(--faint); font-size: 9px; }
+    .cv-point { fill: var(--panel); stroke: var(--text); stroke-width: 2; }
+    .cv-point.on { fill: var(--accent); stroke: var(--accent); }
+    .cv-readout { font-size: 11px; color: var(--muted); }
+    .cv-buttons { display: flex; gap: 6px; }
+    .cv-buttons .tool { flex: 1; font-size: 11px; }
     .tf-body, .sp-body { padding: 8px 14px 4px; display: flex; flex-direction: column; gap: 8px; }
     .fx-num {
         width: 62px; background: var(--card); color: var(--text); border: 1px solid var(--line-strong);

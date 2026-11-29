@@ -15,6 +15,7 @@ use dioxus::prelude::*;
 
 use super::files::{Files, Pending};
 use super::inspector::InspTab;
+use super::inspector::curve::CurveUi;
 use super::recorder::Recorder;
 use super::resources::ResTab;
 use super::timeline::Drag;
@@ -75,6 +76,8 @@ pub struct Ctx {
     pub looping: Signal<bool>,
     pub stage_full: Signal<bool>,
     pub anim_slot: Signal<editor::AnimSlot>,
+    /// The speed tab's mode and the point being dragged on its graph.
+    pub curve_ui: Signal<CurveUi>,
     pub res_cat: Signal<usize>,
     pub res_search: Signal<String>,
     pub media: Signal<Vec<editor::MediaView>>,

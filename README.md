@@ -70,6 +70,7 @@ trabajar a la vez sin pisarse:
 | `ui/stage.rs` | Reproductor: vista previa, proporción del lienzo, tiempo, reproducir, bucle, pantalla completa y barra de búsqueda |
 | `ui/inspector/mod.rs` | Panel derecho: el inspector con pestañas según el tipo de clip (vídeo: Vídeo · Audio · Velocidad · Animación · Ajustes; imagen: Vídeo · Animación · Ajustes; audio: Audio · Velocidad; título: Texto · Animación) |
 | `ui/inspector/props.rs` | Pestañas de transformar, velocidad, animación (entrada/salida/combinada con fotogramas clave) y ajustes de color (`concat.adjust`) |
+| `ui/inspector/curve.rs` | Curvas de velocidad: preajustes y gráfica con puntos que se arrastran (de 0,1× a 10×) |
 | `ui/toolbar.rs` | Barra de herramientas de la línea de tiempo: deshacer, rehacer, dividir, eliminar, texto, imán y zoom |
 | `ui/timeline.rs` | Línea de tiempo: regla con marcas adaptativas, zoom (Ctrl + rueda), imán al arrastrar/recortar, cabeceras de pista, pistas, clips y barra de estado |
 | `ui/recorder.rs` | Grabador de pantalla: diálogo (pantalla, micrófono, audio del sistema, fps, cursor, carpeta), barra de grabación e importación a la librería |
