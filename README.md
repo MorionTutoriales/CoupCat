@@ -73,6 +73,7 @@ trabajar a la vez sin pisarse:
 | `ui/toolbar.rs` | Barra de herramientas de la línea de tiempo: deshacer, rehacer, dividir, eliminar, texto, imán y zoom |
 | `ui/timeline.rs` | Línea de tiempo: regla con marcas adaptativas, zoom (Ctrl + rueda), imán al arrastrar/recortar, cabeceras de pista, pistas, clips y barra de estado |
 | `ui/recorder.rs` | Grabador de pantalla: diálogo (pantalla, micrófono, audio del sistema, fps, cursor, carpeta), barra de grabación e importación a la librería |
+| `ui/shortcuts.rs` | Teclas de edición (dividir, eliminar, mover el cabezal) y la lista de atajos de la ayuda |
 | `ui/files.rs` | Acciones de archivo: nuevo, abrir, guardar, recientes y recuperación |
 | `ui/style.css` | Todo el CSS |
 
