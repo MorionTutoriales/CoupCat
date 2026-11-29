@@ -18,6 +18,7 @@ use crate::ui::files::{Files, Pending};
 use crate::ui::inspector::inspector_panel;
 use crate::ui::recorder::{Status, recorder_banner, recorder_dialog, use_recorder};
 use crate::ui::resources::{ResTab, resources_panel};
+use crate::ui::shortcuts::use_shortcuts;
 use crate::ui::stage::stage_panel;
 use crate::ui::timeline::{Drag, TL_HEIGHT_MAX, TL_HEIGHT_MIN, timeline_panel};
 use crate::ui::topbar::topbar;
@@ -480,6 +481,8 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         res_search,
         rec,
     };
+
+    use_shortcuts(&c);
 
     rsx! {
         style { {STYLE} }

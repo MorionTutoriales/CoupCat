@@ -138,8 +138,13 @@ fn run(rx: Receiver<Cmd>, shared: Arc<Mutex<Shared>>) {
     let mut playing = false;
     let mut looping = false;
 
+    // A command taken from the queue while gathering seeks, still to be run.
+    let mut held: Option<Cmd> = None;
+
     loop {
-        let cmd = if playing {
+        let cmd = if held.is_some() {
+            held.take()
+        } else if playing {
             match rx.try_recv() {
                 Ok(c) => Some(c),
                 Err(TryRecvError::Empty) => None,
@@ -150,6 +155,24 @@ fn run(rx: Receiver<Cmd>, shared: Arc<Mutex<Shared>>) {
                 Ok(c) => Some(c),
                 Err(_) => return,
             }
+        };
+
+        // A held arrow key or a dragged playhead queues seeks faster than
+        // frames are drawn: only the latest one matters.
+        let cmd = match cmd {
+            Some(Cmd::Seek(mut t)) => {
+                while let Ok(next) = rx.try_recv() {
+                    match next {
+                        Cmd::Seek(later) => t = later,
+                        other => {
+                            held = Some(other);
+                            break;
+                        }
+                    }
+                }
+                Some(Cmd::Seek(t))
+            }
+            other => other,
         };
 
         if let Some(cmd) = cmd {

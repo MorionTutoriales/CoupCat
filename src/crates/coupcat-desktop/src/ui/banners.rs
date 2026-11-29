@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 
 use super::Ctx;
 use super::files::Pending;
+use super::shortcuts::SHORTCUTS;
 use crate::project_file;
 
 pub fn banners(c: &Ctx) -> Element {
@@ -22,18 +23,10 @@ pub fn banners(c: &Ctx) -> Element {
     let mut shortcuts_open = c.shortcuts_open;
     let dirty = c.dirty;
 
-    // The keyboard shortcuts the app has today, as `(keys, what it does)`.
-    const SHORTCUTS: &[(&str, &str)] = &[
-        ("Espacio", "Reproducir / pausar"),
-        ("Ctrl + N", "Proyecto nuevo"),
-        ("Ctrl + O", "Abrir proyecto"),
-        ("Ctrl + S", "Guardar"),
-    ];
-
     rsx! {
         if shortcuts_open() {
             div { class: "modal-back", onclick: move |_| shortcuts_open.set(false),
-                div { class: "modal", onclick: move |e: MouseEvent| e.stop_propagation(),
+                div { class: "modal kbd-modal", onclick: move |e: MouseEvent| e.stop_propagation(),
                     div { class: "modal-title", "Atajos de teclado" }
                     table { class: "kbd-table",
                         for (keys, what) in SHORTCUTS.iter() {

@@ -86,6 +86,8 @@
         width: 380px; padding: 20px; background: #1c1e26; border: 1px solid var(--line);
         border-radius: var(--radius-lg); box-shadow: 0 12px 40px rgba(0,0,0,.6);
     }
+    .kbd-modal { width: 520px; max-height: 90vh; overflow-y: auto; }
+    .kbd-modal .kbd { white-space: nowrap; }
     .modal-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; }
     .modal-text { font-size: 13px; color: #cfd2de; margin-bottom: 16px; }
     .modal-btns { display: flex; gap: 8px; justify-content: flex-end; }

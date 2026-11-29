@@ -205,6 +205,24 @@ pub fn split_at(editor: &mut Editor, t: f64, locked: &HashSet<String>) -> bool {
         .unwrap_or(false)
 }
 
+/// Ripple-delete one clip, unless its lane is locked.
+pub fn delete_clip(editor: &mut Editor, clip_id: &str, locked: &HashSet<String>) -> bool {
+    let editable = editor
+        .project()
+        .active()
+        .clips
+        .iter()
+        .any(|c| c.id == clip_id && !locked.contains(&c.track_id));
+    editable
+        && editor
+            .apply(Command::RemoveClips {
+                clip_ids: vec![clip_id.to_string()],
+                ripple: true,
+            })
+            .map(|o| o.applied)
+            .unwrap_or(false)
+}
+
 /// Ripple-delete every clip under `t` (except those on locked lanes).
 pub fn delete_at(editor: &mut Editor, t: f64, locked: &HashSet<String>) -> bool {
     let clip_ids = clips_at(editor, t, locked);
@@ -1056,6 +1074,26 @@ mod inspector_tests {
         let c = v.clips.iter().find(|c| c.id == id).unwrap();
         assert_eq!(c.track, t0 + 1);
         assert_eq!(v.track_ids[c.track], c.track_id);
+    }
+
+    #[test]
+    fn deleting_a_clip_respects_locks_and_leaves_the_others() {
+        let mut ed = Editor::new();
+        let first = crate::text::add_text(&mut ed, 0.0).unwrap();
+        let second = crate::text::add_text(&mut ed, 10.0).unwrap();
+        let lane = view(&ed)
+            .clips
+            .iter()
+            .find(|c| c.id == first)
+            .unwrap()
+            .track_id
+            .clone();
+        let locked = HashSet::from([lane]);
+        assert!(!delete_clip(&mut ed, &first, &locked));
+        assert!(delete_clip(&mut ed, &first, &HashSet::new()));
+        let ids: Vec<String> = view(&ed).clips.into_iter().map(|c| c.id).collect();
+        assert_eq!(ids, vec![second]);
+        assert!(!delete_clip(&mut ed, &first, &HashSet::new()));
     }
 
     #[test]

@@ -9,9 +9,19 @@ use dioxus::prelude::*;
 
 use super::Ctx;
 use super::timeline::{PPS_DEFAULT, clamp_pps, pps_to_slider, slider_to_pps, zoom_script};
-use crate::editor;
+use crate::editor::{self, TimelineView};
 use crate::monitor::{self, Cmd};
 use crate::text;
+
+/// The selected clip, if it still exists (an undo may have taken it away).
+fn chosen_clip(timeline: &TimelineView, selected: Option<&str>) -> Option<String> {
+    let id = selected?;
+    timeline
+        .clips
+        .iter()
+        .any(|c| c.id == id)
+        .then(|| id.to_string())
+}
 
 pub fn toolbar(c: &Ctx) -> Element {
     let project = c.project.clone();
@@ -61,7 +71,18 @@ pub fn toolbar(c: &Ctx) -> Element {
         let project = project.clone();
         let monitor = monitor.clone();
         move |_| {
-            editor::delete_at(&mut project.borrow_mut(), pos(), &locked_tracks());
+            // The chosen clip if there is one, else what is under the playhead.
+            let chosen = chosen_clip(&timeline.peek(), selected.peek().as_deref());
+            match chosen {
+                Some(id) => {
+                    if editor::delete_clip(&mut project.borrow_mut(), &id, &locked_tracks()) {
+                        selected.set(None);
+                    }
+                }
+                None => {
+                    editor::delete_at(&mut project.borrow_mut(), pos(), &locked_tracks());
+                }
+            }
             timeline.set(editor::view(&project.borrow()));
             if let Some(d) = monitor::timeline_data(&project.borrow()) {
                 monitor.send(Cmd::SetTimeline(d));
@@ -120,14 +141,20 @@ pub fn toolbar(c: &Ctx) -> Element {
 
     let tl = timeline();
     let has_clip = tl.clip_count > 0;
+    let has_chosen = chosen_clip(&tl, selected().as_deref()).is_some();
 
     rsx! {
         div { class: "tl-toolbar",
             button { id: "btn-undo", class: "tool", disabled: !tl.can_undo, onclick: on_undo, title: "Deshacer (Ctrl+Z)", "↶" }
             button { id: "btn-redo", class: "tool", disabled: !tl.can_redo, onclick: on_redo, title: "Rehacer (Ctrl+Y)", "↷" }
             span { class: "tb-sep" }
-            button { class: "tool", disabled: !has_clip, onclick: on_split, title: "Dividir en el cursor", "✂ Dividir" }
-            button { class: "tool", disabled: !has_clip, onclick: on_delete, title: "Eliminar en el cursor (ripple)", "🗑 Eliminar" }
+            button { id: "btn-split", class: "tool", disabled: !has_clip, onclick: on_split, title: "Dividir en el cabezal (S o Ctrl+B)", "✂ Dividir" }
+            button {
+                id: "btn-delete", class: "tool", disabled: !has_clip, onclick: on_delete,
+                "data-sel": if has_chosen { "1" } else { "0" },
+                title: if has_chosen { "Eliminar el clip seleccionado (Supr)" } else { "Eliminar lo que hay bajo el cabezal" },
+                "🗑 Eliminar"
+            }
             span { class: "tb-sep" }
             button { class: "tool", onclick: on_add_text, title: "Añadir título en el cursor", "T Texto" }
             span { class: "tb-sep" }
