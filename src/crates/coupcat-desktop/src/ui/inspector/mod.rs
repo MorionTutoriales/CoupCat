@@ -3,6 +3,7 @@
 //! The right panel: the selected clip's properties, split into tabs by clip
 //! kind. The placement, speed, animation and colour tabs live in `props`.
 
+pub mod curve;
 mod props;
 
 use dioxus::prelude::*;

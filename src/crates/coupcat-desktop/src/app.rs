@@ -106,6 +106,7 @@ pub fn app() -> Element {
     });
     let insp_tab = use_signal(|| crate::ui::inspector::InspTab::Video);
     let anim_slot = use_signal(|| editor::AnimSlot::In);
+    let curve_ui = use_signal(crate::ui::inspector::curve::CurveUi::default);
     let res_cat = use_signal(|| 0usize);
     let res_search = use_signal(String::new);
     // The imported-media library (bin).
@@ -477,6 +478,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         looping,
         stage_full,
         anim_slot,
+        curve_ui,
         res_cat,
         res_search,
         rec,

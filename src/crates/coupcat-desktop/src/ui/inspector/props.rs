@@ -9,6 +9,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 
 use super::super::Ctx;
+use super::curve;
 use crate::editor::{self, AnimSlot};
 use crate::effects;
 use crate::monitor::{self, Cmd};
@@ -205,10 +206,38 @@ pub fn speed_tab(c: &Ctx, id: &str, has_sound: bool) -> Element {
             }
         }
     };
+    // Normal or curve: as chosen for this clip, else whichever it has.
+    let mut curve_ui = c.curve_ui;
+    let curved = editor::speed_state(&c.project.borrow(), id).is_some_and(|s| s.curve.is_some());
+    let in_curve = curve_ui()
+        .mode
+        .filter(|(clip, _)| clip == id)
+        .map_or(curved, |(_, curve)| curve);
+    let mode = |curve: bool, label: &'static str| {
+        let id = id.to_string();
+        rsx! {
+            button {
+                id: if curve { "sp-mode-curve" } else { "sp-mode-normal" },
+                class: if in_curve == curve { "res-tab on" } else { "res-tab" },
+                onclick: move |_| curve_ui.write().mode = Some((id.clone(), curve)),
+                "{label}"
+            }
+        }
+    };
     rsx! {
         div { class: "insp-sec sp-panel",
             div { class: "fx-head", "Velocidad" }
+            div { class: "res-tabs sp-modes",
+                {mode(false, "Normal")}
+                {mode(true, "Curva")}
+            }
             div { class: "sp-body",
+                if in_curve {
+                    {curve::curve_panel(c, id)}
+                } else {
+                if curved {
+                    div { class: "sp-dur", "Este clip tiene una curva: al fijar una velocidad se sustituye." }
+                }
                 {num_row("Velocidad", "sp", 0.25, 4.0, 0.05, p.speed.clamp(0.25, 4.0), 1.0, "×", on_speed)}
                 div { class: "sp-quicks",
                     {quick(0.5)}
@@ -216,6 +245,7 @@ pub fn speed_tab(c: &Ctx, id: &str, has_sound: bool) -> Element {
                     {quick(2.0)}
                 }
                 div { class: "sp-dur", id: "sp-dur", "Duración del clip: {p.duration:.2} s" }
+                }
                 if has_sound {
                     div { class: "fx-param",
                         label { class: "fx-param-label", "Conservar el tono" }
