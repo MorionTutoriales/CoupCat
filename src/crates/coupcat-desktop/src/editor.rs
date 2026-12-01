@@ -238,6 +238,42 @@ pub fn delete_at(editor: &mut Editor, t: f64, locked: &HashSet<String>) -> bool 
         .unwrap_or(false)
 }
 
+/// Where moving `clip_id` to `start` on `track_id` would really leave it: the
+/// engine never lets a clip cover another, so it takes the nearest gap that
+/// holds it. The lane and the start, as the drop will do it.
+pub fn landing_of_move(
+    editor: &Editor,
+    clip_id: &str,
+    track_id: &str,
+    start: f64,
+) -> Option<(String, f64)> {
+    let moves = [ClipMove {
+        clip_id: clip_id.to_string(),
+        start: start.max(0.0),
+        track_id: track_id.to_string(),
+    }];
+    let landed = editor.project().active().resolve_moves(&moves)?;
+    landed.into_iter().next().map(|m| (m.track_id, m.start))
+}
+
+/// Where a new clip of `duration` seconds dropped at `start` on `track_id`
+/// would begin.
+pub fn landing_of_new(editor: &Editor, track_id: &str, start: f64, duration: f64) -> f64 {
+    editor
+        .project()
+        .active()
+        .nearest_free_start(track_id, start, duration, &[])
+}
+
+/// How long a clip made from a library item runs: the engine's own choice for
+/// a picture (five seconds) and for a file whose length is not known.
+pub fn new_clip_length(media: &MediaView) -> f64 {
+    match (media.kind, media.duration) {
+        ("image", _) | (_, None) => 5.0,
+        (_, Some(d)) => d,
+    }
+}
+
 /// Move a clip to `start` seconds on `track_id`. The engine places it
 /// magnetically, avoiding overlaps.
 pub fn move_clip(editor: &mut Editor, clip_id: String, start: f64, track_id: String) -> bool {
@@ -1153,6 +1189,33 @@ mod inspector_tests {
         assert_eq!(speed_state(&ed, &id).unwrap().curve, hero);
         ed.undo();
         assert!(speed_state(&ed, &id).unwrap().curve.is_none());
+    }
+
+    #[test]
+    fn a_drop_lands_in_the_nearest_gap() {
+        let mut ed = Editor::new();
+        let first = crate::text::add_text(&mut ed, 0.0).unwrap();
+        let second = crate::text::add_text(&mut ed, 20.0).unwrap();
+        let v = view(&ed);
+        let lane = |id: &str| v.clips.iter().find(|c| c.id == id).unwrap().track_id.clone();
+        let (a, b) = (lane(&first), lane(&second));
+        assert_eq!(a, b);
+        let len = v.clips.iter().find(|c| c.id == second).unwrap().duration;
+        // Dropped half over the first clip, the second slides to its edge...
+        let end = v.clips.iter().find(|c| c.id == first).unwrap().duration;
+        let (to, start) = landing_of_move(&ed, &second, &a, end - 1.0).unwrap();
+        assert_eq!(to, a);
+        assert!((start - end).abs() < 1e-6, "{start} vs {end}");
+        // ...and the ghost is what the drop then does.
+        assert!(move_clip(&mut ed, second.clone(), end - 1.0, a.clone()));
+        let after = view(&ed);
+        let moved = after.clips.iter().find(|c| c.id == second).unwrap();
+        assert!((moved.start - start).abs() < 1e-6);
+        // Free space is taken as asked; a new clip is placed like a moved one.
+        assert_eq!(landing_of_move(&ed, &second, &a, 100.0).unwrap().1, 100.0);
+        let free = landing_of_new(&ed, &a, end + 0.2, len);
+        assert!(free >= moved.start + moved.duration - 1e-6);
+        assert_eq!(landing_of_new(&ed, &a, 200.0, 3.0), 200.0);
     }
 
     #[test]
