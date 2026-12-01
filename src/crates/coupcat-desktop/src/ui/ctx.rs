@@ -57,6 +57,9 @@ pub struct Ctx {
     /// A clip drag (move or trim) in progress, and the lane under the cursor.
     pub drag: Signal<Option<Drag>>,
     pub drop_lane: Signal<Option<usize>>,
+    /// Where a library item being dragged hovers: the lane and the time under
+    /// the pointer, for the ghost that shows where it would land.
+    pub media_hover: Signal<Option<(usize, f64)>>,
     /// Per-lane interface state, keyed by track id (the engine does not model it).
     pub locked_tracks: Signal<HashSet<String>>,
     pub track_names: Signal<HashMap<String, String>>,

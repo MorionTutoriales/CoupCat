@@ -144,6 +144,14 @@ pub fn panel_height(custom: Option<f64>, window_h: f64) -> f64 {
     }
 }
 
+/// Where a dragged clip would land: a lane, a start and a length.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Ghost {
+    pub lane: usize,
+    pub start: f64,
+    pub duration: f64,
+}
+
 /// What a timeline drag is doing to a clip.
 #[derive(Clone, Copy, PartialEq)]
 pub enum DragMode {
@@ -184,6 +192,7 @@ pub fn timeline_panel(c: &Ctx) -> Element {
     let mut dragging_media = c.dragging_media;
     let mut drag = c.drag;
     let mut drop_lane = c.drop_lane;
+    let mut media_hover = c.media_hover;
     let wave_rev = c.wave_rev;
     let mut selected = c.selected;
     let mut dragging_fx = c.dragging_fx;
@@ -200,6 +209,7 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                 return;
             };
             dragging_media.set(None);
+            media_hover.set(None);
             // A locked lane refuses new clips.
             if locked_tracks().contains(&track_id) {
                 return;
@@ -382,6 +392,43 @@ pub fn timeline_panel(c: &Ctx) -> Element {
         None
     };
 
+    // The ghost: where the clip being dragged will really land, as the engine
+    // places it. For a clip of the timeline, the lane under the pointer and the
+    // snapped start; for a library item, where the pointer is.
+    let ghost: Option<Ghost> = if let Some(d) = drag_now.as_ref().filter(|d| d.mode == DragMode::Move) {
+        let mut target = drop_now
+            .and_then(|l| tl.track_ids.get(l).cloned())
+            .unwrap_or_else(|| d.track_id.clone());
+        if locked_now.contains(&target) {
+            target = d.track_id.clone();
+        }
+        let dpx = d.cur_px - d.start_px;
+        let raw = dpx / pps;
+        let dsec = if snap_on { snap_drag(d, &tl, pos(), pps, raw).0 } else { raw };
+        if dpx.abs() < 2.0 && target == d.track_id {
+            None
+        } else {
+            editor::landing_of_move(&project.borrow(), &d.clip_id, &target, d.orig_start + dsec).and_then(
+                |(track, start)| {
+                    let lane = tl.track_ids.iter().position(|t| *t == track)?;
+                    Some(Ghost { lane, start, duration: d.orig_dur })
+                },
+            )
+        }
+    } else if let (Some(id), Some((lane, at))) = (dragging_media(), media_hover()) {
+        let item = c.media.peek().iter().find(|m| m.id == id).cloned();
+        match (item, tl.track_ids.get(lane)) {
+            (Some(item), Some(track)) if !locked_now.contains(track) => {
+                let duration = editor::new_clip_length(&item);
+                let start = editor::landing_of_new(&project.borrow(), track, at, duration);
+                Some(Ghost { lane, start, duration })
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+
     let lane_cls: Vec<String> = (0..lane_count)
         .map(|l| {
             let mut c = String::from("lane");
@@ -560,6 +607,14 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                             onmousemove: {
                                 let monitor = monitor.clone();
                                 move |e: MouseEvent| {
+                                    if dragging_media.peek().is_some() {
+                                        let at = (e.element_coordinates().x / pps).max(0.0);
+                                        let now = *media_hover.peek();
+                                        let moved = now.is_none_or(|(l, t)| l != lane || (t - at).abs() * pps >= 1.0);
+                                        if moved {
+                                            media_hover.set(Some((lane, at)));
+                                        }
+                                    }
                                     if scrubbing() {
                                         monitor.send(Cmd::Seek((e.element_coordinates().x / pps).max(0.0)));
                                     }
@@ -579,6 +634,14 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                                     }
                                 }
                             },
+                            if let Some(g) = ghost.as_ref().filter(|g| g.lane == lane) {
+                                div {
+                                    class: "clip-ghost", id: "clip-ghost",
+                                    style: "left: {g.start * pps}px; width: {(g.duration * pps).max(3.0)}px;",
+                                    "data-start": "{g.start}",
+                                    span { class: "ghost-time", "{ruler_label(g.start, 0.1)}" }
+                                }
+                            }
                             {tl.clips.iter().filter(move |c| c.track == lane).map(|c| {
                                         let mut left = c.start * pps;
                                         let mut width = (c.duration * pps).max(3.0);

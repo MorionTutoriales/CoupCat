@@ -179,6 +179,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     let drag = use_signal(|| None::<Drag>);
     // The lane index under the cursor during a drag (for moving across tracks).
     let drop_lane = use_signal(|| None::<usize>);
+    let mut media_hover = use_signal(|| None::<(usize, f64)>);
     // Bumped when background waveform peaks arrive, to re-render the timeline.
     let mut wave_rev = use_signal(|| 0u64);
     // Bumped when a background library thumbnail lands, to re-render the bin.
@@ -448,6 +449,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         dragging_fx,
         drag,
         drop_lane,
+        media_hover,
         wave_rev,
         thumb_rev,
         selected,
@@ -506,6 +508,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
             onmouseup: move |_| {
                 if dragging_media().is_some() {
                     dragging_media.set(None);
+                    media_hover.set(None);
                 }
                 if dragging_fx().is_some() {
                     dragging_fx.set(None);
