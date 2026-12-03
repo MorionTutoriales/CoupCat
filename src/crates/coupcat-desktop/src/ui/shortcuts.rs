@@ -17,7 +17,11 @@ use crate::monitor::Cmd;
 pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Espacio", "Reproducir / pausar"),
     ("S  o  Ctrl + B", "Dividir en el cabezal"),
-    ("Supr  o  Retroceso", "Eliminar el clip seleccionado"),
+    ("Supr  o  Retroceso", "Eliminar los clips seleccionados"),
+    ("Ctrl o Mayús + clic", "Seleccionar varios clips"),
+    ("Arrastrar en un hueco", "Seleccionar con un recuadro"),
+    ("Ctrl + D", "Duplicar la selección"),
+    ("Ctrl + C  /  Ctrl + V", "Copiar / pegar en el cabezal"),
     ("Ctrl + Z", "Deshacer"),
     ("Ctrl + Y  o  Ctrl + Mayús + Z", "Rehacer"),
     ("←  /  →", "Un fotograma atrás / adelante"),
@@ -43,7 +47,12 @@ const LISTENER: &str = r#"document.addEventListener('keydown', function(e){
         return b;
     };
     if (e.ctrlKey) {
-        if (!e.shiftKey && key.toLowerCase() === 'b') press('btn-split');
+        if (e.shiftKey) return;
+        var k = key.toLowerCase();
+        if (k === 'b') press('btn-split');
+        else if (k === 'd') press('btn-duplicate');
+        else if (k === 'c') press('btn-copy');
+        else if (k === 'v') press('btn-paste');
         return;
     }
     if (key.toLowerCase() === 's' && !e.shiftKey) { press('btn-split'); return; }
