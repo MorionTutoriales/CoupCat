@@ -60,6 +60,8 @@ pub struct Ctx {
     /// Where a library item being dragged hovers: the lane and the time under
     /// the pointer, for the ghost that shows where it would land.
     pub media_hover: Signal<Option<(usize, f64)>>,
+    /// The effect card the pointer is on and which of its frames shows.
+    pub fx_hover: Signal<Option<(String, usize)>>,
     /// Per-lane interface state, keyed by track id (the engine does not model it).
     pub locked_tracks: Signal<HashSet<String>>,
     pub track_names: Signal<HashMap<String, String>>,

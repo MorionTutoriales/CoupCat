@@ -180,6 +180,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     // The lane index under the cursor during a drag (for moving across tracks).
     let drop_lane = use_signal(|| None::<usize>);
     let mut media_hover = use_signal(|| None::<(usize, f64)>);
+    let mut fx_hover = use_signal(|| None::<(String, usize)>);
     // Bumped when background waveform peaks arrive, to re-render the timeline.
     let mut wave_rev = use_signal(|| 0u64);
     // Bumped when a background library thumbnail lands, to re-render the bin.
@@ -190,11 +191,21 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
                 let v = wave_rev();
                 wave_rev.set(v + 1);
             }
-            if thumbs::take_dirty() {
+            if thumbs::take_dirty() | crate::fx_cards::take_dirty() {
                 let v = thumb_rev();
                 thumb_rev.set(v + 1);
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    });
+    // An effect card under the pointer plays its frames.
+    use_future(move || async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(160)).await;
+            let next = fx_hover.peek().as_ref().map(|(id, i)| (id.clone(), i + 1));
+            if let Some(next) = next {
+                fx_hover.set(Some(next));
+            }
         }
     });
     // The selected clip (for the effects panel).
@@ -450,6 +461,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         drag,
         drop_lane,
         media_hover,
+        fx_hover,
         wave_rev,
         thumb_rev,
         selected,

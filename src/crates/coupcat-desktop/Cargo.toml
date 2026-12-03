@@ -51,6 +51,8 @@ memmap2 = "0.9"
 serde = { version = "1", features = ["derive"] }
 log = "0.4"
 concat-effects.workspace = true
+# The GPU compositor the effect previews are drawn on.
+concat-render.workspace = true
 concat-text.workspace = true
 # Project files: the engine's document is JSON.
 serde_json.workspace = true

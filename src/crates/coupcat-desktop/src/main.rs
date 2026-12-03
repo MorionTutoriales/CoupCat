@@ -15,6 +15,7 @@ mod cutout;
 mod editor;
 mod effects;
 mod export;
+mod fx_cards;
 mod monitor;
 mod peaks;
 /// The engine's mixing playback, used for the preview's sound. Only this module

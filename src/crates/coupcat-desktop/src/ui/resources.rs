@@ -18,7 +18,7 @@ use super::inspector::TRANSITIONS;
 use super::util::{dur_label, kind_icon, library_thumb};
 use crate::editor::{self, MediaView, TimelineView};
 use crate::monitor::{self, Cmd};
-use crate::{captions, effects, text};
+use crate::{captions, effects, fx_cards, text};
 
 /// The tabs of the resources panel.
 #[derive(Clone, Copy, PartialEq)]
@@ -415,6 +415,8 @@ fn effects_content(c: &Ctx, cat: usize, q: &str) -> Element {
     let selected = c.selected;
     let mut timeline = c.timeline;
     let mut dragging_fx = c.dragging_fx;
+    let mut fx_hover = c.fx_hover;
+    let hovered = fx_hover();
 
     let sel = selected();
     let items: Vec<&effects::EffectInfo> = fx_catalogue
@@ -457,10 +459,45 @@ fn effects_content(c: &Ctx, cat: usize, q: &str) -> Element {
                                 }
                             }
                         },
-                        div {
-                            class: "card-thumb card-fx",
-                            style: "background: linear-gradient(135deg, hsl({hue(&fx.id)},62%,40%), hsl({(hue(&fx.id) + 45) % 360},58%,22%));",
-                            span { class: "card-initial", "{initials(&fx.name)}" }
+                        {
+                            // The effect drawn on the sample picture, once it is ready;
+                            // while the pointer is on it, its frames play.
+                            let preview = fx_cards::get(&fx.id);
+                            let shown = preview.as_ref().map(|p| {
+                                match hovered.as_ref().filter(|(id, _)| *id == fx.id) {
+                                    Some((_, i)) if !p.frames.is_empty() => p.frames[i % p.frames.len()].clone(),
+                                    _ => p.still.clone(),
+                                }
+                            });
+                            let plays = preview.as_ref().is_some_and(|p| !p.frames.is_empty());
+                            let has_pic = shown.is_some();
+                            let id = fx.id.clone();
+                            let id_out = fx.id.clone();
+                            rsx! {
+                                div {
+                                    class: if has_pic { "card-thumb card-fx has-pic" } else { "card-thumb card-fx" },
+                                    style: if has_pic { String::new() } else { format!("background: linear-gradient(135deg, hsl({},62%,40%), hsl({},58%,22%));", hue(&fx.id), (hue(&fx.id) + 45) % 360) },
+                                    "data-plays": if plays { "1" } else { "0" },
+                                    onmouseenter: move |_| {
+                                        if plays {
+                                            fx_hover.set(Some((id.clone(), 0)));
+                                        }
+                                    },
+                                    onmouseleave: move |_| {
+                                        if fx_hover.peek().as_ref().is_some_and(|(h, _)| *h == id_out) {
+                                            fx_hover.set(None);
+                                        }
+                                    },
+                                    if let Some(src) = shown {
+                                        img { src: "{src}" }
+                                    } else {
+                                        span { class: "card-initial", "{initials(&fx.name)}" }
+                                    }
+                                    if plays {
+                                        span { class: "card-play", "▶" }
+                                    }
+                                }
+                            }
                         }
                         div { class: "card-name", "{fx.name}" }
                     }

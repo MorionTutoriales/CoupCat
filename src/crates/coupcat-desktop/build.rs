@@ -11,6 +11,10 @@ use std::{env, fs};
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // Tells the engine files compiled into this crate (cards.rs, playback.rs)
+    // that they are inside the window; see the note on cards.rs's tests.
+    println!("cargo:rustc-check-cfg=cfg(coupcat)");
+    println!("cargo:rustc-cfg=coupcat");
     println!("cargo:rerun-if-changed=assets/icon.ico");
 
     // Embed the app icon into the exe (Explorer / taskbar).

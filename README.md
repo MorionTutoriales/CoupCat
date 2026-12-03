@@ -84,6 +84,11 @@ monitor con `ddagrab`, el micrófono con DirectShow y el audio del sistema con W
 aunque se interrumpa, y al detener alinea los sonidos con la imagen, los mezcla y deja
 un MP4 en `Videos\CoupCat\Grabaciones`.
 
+Las miniaturas de los efectos (`fx_cards.rs`) las dibuja el motor (`concat-host/src/cards.rs`, compilado
+dentro de la app) sobre una foto de ejemplo (`assets/fx-cat.jpg`) con la GPU, en segundo plano, y se guardan
+en `%LOCALAPPDATA%\CoupCat\cache`. Los efectos que cambian con el tiempo guardan además unos fotogramas
+que se reproducen al pasar el ratón.
+
 El sonido de la vista previa lo pone el reproductor del motor
 (`concat-host/src/playback.rs`, compilado dentro de la app): mezcla todos los clips
 audibles como la exportación, y su reloj es el que sigue la imagen.
