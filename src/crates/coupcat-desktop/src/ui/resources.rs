@@ -414,6 +414,8 @@ fn place_sticker(c: &Ctx, path: &Path) {
 /// Stickers. Pressing a card puts it over the video at the playhead.
 fn stickers_content(c: &Ctx, cat: usize, q: &str) -> Element {
     let own = c.clone();
+    let mut hover = c.fx_hover;
+    let hovered = hover().map(|(id, _)| id);
     let items: Vec<(usize, &stickers::Sticker)> = stickers::STICKERS
         .iter()
         .enumerate()
@@ -463,8 +465,27 @@ fn stickers_content(c: &Ctx, cat: usize, q: &str) -> Element {
                                 }
                             }
                         },
-                        div { class: "card-thumb",
-                            img { src: "{stickers::thumb(i)}", draggable: "false" }
+                        div {
+                            class: "card-thumb",
+                            onmouseenter: move |_| {
+                                if s.motion.is_some() {
+                                    hover.set(Some((s.code.to_string(), 0)));
+                                }
+                            },
+                            onmouseleave: move |_| {
+                                if hover.peek().as_ref().is_some_and(|(h, _)| h == s.code) {
+                                    hover.set(None);
+                                }
+                            },
+                            // The animation plays while the pointer is on the card.
+                            if hovered.as_deref() == Some(s.code) {
+                                img { src: stickers::moving(s).unwrap_or_default(), draggable: "false" }
+                            } else {
+                                img { src: "{stickers::thumb(i)}", draggable: "false" }
+                            }
+                            if s.motion.is_some() {
+                                span { class: "card-play", "▶" }
+                            }
                         }
                         div { class: "card-name", "{s.name}" }
                     }

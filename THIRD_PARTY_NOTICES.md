@@ -270,3 +270,12 @@ The built-in stickers are 64 pictures from Noto Emoji by Google
 used unmodified under the Apache License 2.0
 (https://www.apache.org/licenses/LICENSE-2.0). They live at
 `src/crates/coupcat-desktop/assets/stickers/` and are embedded in the app.
+
+## Animated stickers (Noto Animated Emoji)
+
+The animated stickers are 20 GIFs from Noto Animated Emoji by Google
+(https://googlefonts.github.io/noto-emoji-animation/), used under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). They live at
+`src/crates/coupcat-desktop/assets/stickers-anim/`. The files are unmodified;
+when one is added to a project the app writes a copy with its frames repeated
+so that it lasts at least five seconds.
