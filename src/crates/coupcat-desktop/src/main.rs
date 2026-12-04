@@ -27,6 +27,7 @@ mod peaks;
 mod playback;
 mod project_file;
 mod recorder;
+mod shapes;
 mod stickers;
 mod system_audio;
 mod text;

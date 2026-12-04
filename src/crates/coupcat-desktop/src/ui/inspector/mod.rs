@@ -12,7 +12,7 @@ use super::Ctx;
 use super::util::color6;
 use crate::editor::{self, InspKind};
 use crate::monitor::{self, Cmd};
-use crate::{cutout, effects, text};
+use crate::{cutout, effects, shapes, text};
 
 /// Built-in transition kinds the engine resolves on a cut: `(id, label)`.
 pub const TRANSITIONS: &[(&str, &str)] = &[
@@ -35,6 +35,7 @@ pub enum InspTab {
     Adjust,
     Effects,
     Text,
+    Shape,
 }
 
 impl InspTab {
@@ -47,6 +48,7 @@ impl InspTab {
             InspTab::Adjust => "Ajustes",
             InspTab::Effects => "Efectos",
             InspTab::Text => "Texto",
+            InspTab::Shape => "Forma",
         }
     }
 
@@ -59,12 +61,14 @@ impl InspTab {
             InspTab::Adjust => "insp-adjust",
             InspTab::Effects => "insp-effects",
             InspTab::Text => "insp-text",
+            InspTab::Shape => "insp-shape",
         }
     }
 
     /// The tabs a clip of this kind has.
     fn for_kind(kind: InspKind) -> &'static [InspTab] {
         match kind {
+            InspKind::Shape => &[InspTab::Shape, InspTab::Video],
             InspKind::Video => &[
                 InspTab::Video,
                 InspTab::Effects,
@@ -231,6 +235,9 @@ pub fn inspector_panel(c: &Ctx) -> Element {
             }
             if let (Some(id), InspTab::Video) = (selected_now.as_ref(), tab) {
                 {props::transform_section(c, id)}
+            }
+            if let (Some(id), InspTab::Shape) = (selected_now.as_ref(), tab) {
+                {shape_panel(c, id)}
             }
             if let (Some(id), InspTab::Speed) = (selected_now.as_ref(), tab) {
                 {props::speed_tab(c, id, has_sound)}
@@ -708,6 +715,130 @@ pub fn inspector_panel(c: &Ctx) -> Element {
                     // Adding effects lives in the resources panel's Effects tab; this
                     // panel only edits the ones already on the clip.
                 },
+            }
+        }
+    }
+}
+
+/// Fill and outline of a shape clip.
+fn shape_panel(c: &Ctx, id: &str) -> Element {
+    let Some(st) = shapes::get_style(&c.project.borrow(), id) else {
+        return rsx! {};
+    };
+    let apply = {
+        let c = c.clone();
+        let id = id.to_string();
+        move |style: concat_project::model::ShapeStyle| {
+            let mut timeline = c.timeline;
+            shapes::set_style(&mut c.project.borrow_mut(), &id, style);
+            timeline.set(editor::view(&c.project.borrow()));
+            if let Some(d) = monitor::timeline_data(&c.project.borrow()) {
+                c.monitor.send(Cmd::SetTimeline(d));
+            }
+        }
+    };
+    // A line and an arrow are all outline: they have no inside to fill.
+    let solid = !matches!(
+        st.kind,
+        concat_project::model::ShapeKind::Line | concat_project::model::ShapeKind::Arrow
+    );
+    let outline = if st.stroke.is_empty() { st.fill.clone() } else { st.stroke.clone() };
+    let bordered = !st.stroke.is_empty();
+
+    rsx! {
+        div { class: "txt-panel",
+            div { class: "fx-head", "Forma" }
+            div { class: "txt-body",
+                if solid {
+                    div { class: "fx-param",
+                        label { class: "fx-param-label", "Relleno" }
+                        input {
+                            id: "shape-filled", r#type: "checkbox", checked: !st.fill.is_empty(),
+                            onchange: {
+                                let apply = apply.clone();
+                                let base = st.clone();
+                                move |e: FormEvent| {
+                                    let mut s = base.clone();
+                                    if e.checked() {
+                                        s.fill = "#ffffff".into();
+                                    } else {
+                                        // Never invisible: keep an outline.
+                                        if s.stroke.is_empty() { s.stroke = s.fill.clone(); }
+                                        s.fill = String::new();
+                                    }
+                                    apply(s);
+                                }
+                            },
+                        }
+                        if !st.fill.is_empty() {
+                            input {
+                                id: "shape-fill", class: "txt-color", r#type: "color",
+                                value: "{color6(&st.fill)}",
+                                oninput: {
+                                    let apply = apply.clone();
+                                    let base = st.clone();
+                                    move |e: FormEvent| {
+                                        let mut s = base.clone();
+                                        s.fill = e.value();
+                                        apply(s);
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+                div { class: "fx-param",
+                    label { class: "fx-param-label", if solid { "Color del borde" } else { "Color" } }
+                    input {
+                        id: "shape-stroke", class: "txt-color", r#type: "color",
+                        value: "{color6(&outline)}",
+                        oninput: {
+                            let apply = apply.clone();
+                            let base = st.clone();
+                            move |e: FormEvent| {
+                                let mut s = base.clone();
+                                s.stroke = e.value();
+                                apply(s);
+                            }
+                        },
+                    }
+                    if solid && bordered && !st.fill.is_empty() {
+                        button {
+                            class: "tool",
+                            onclick: {
+                                let apply = apply.clone();
+                                let base = st.clone();
+                                move |_| {
+                                    let mut s = base.clone();
+                                    s.stroke = String::new();
+                                    apply(s);
+                                }
+                            },
+                            "Sin borde"
+                        }
+                    }
+                }
+                div { class: "fx-param",
+                    label { class: "fx-param-label", "Grosor" }
+                    div { class: "fx-slider-row",
+                        input {
+                            id: "shape-width", class: "fx-range", r#type: "range",
+                            min: "0.002", max: "0.08", step: "0.002", value: "{st.stroke_width}",
+                            oninput: {
+                                let apply = apply.clone();
+                                let base = st.clone();
+                                move |e: FormEvent| {
+                                    if let Ok(v) = e.value().parse::<f64>() {
+                                        let mut s = base.clone();
+                                        s.stroke_width = v;
+                                        apply(s);
+                                    }
+                                }
+                            },
+                        }
+                        span { class: "fx-val", "{st.stroke_width * 100.0:.1}" }
+                    }
+                }
             }
         }
     }

@@ -19,7 +19,7 @@ use super::inspector::TRANSITIONS;
 use super::util::{dur_label, kind_icon, library_thumb};
 use crate::editor::{self, MediaView, TimelineView};
 use crate::monitor::{self, Cmd};
-use crate::{captions, effects, fx_cards, stickers, text};
+use crate::{captions, effects, fx_cards, shapes, stickers, text};
 
 /// The tabs of the resources panel.
 #[derive(Clone, Copy, PartialEq)]
@@ -73,7 +73,7 @@ impl ResTab {
         match self {
             ResTab::Media => vec!["Vídeo", "Imagen"],
             ResTab::Text => text::PRESET_GROUPS.to_vec(),
-            ResTab::Stickers => stickers::GROUPS.to_vec(),
+            ResTab::Stickers => std::iter::once("Formas").chain(stickers::GROUPS).collect(),
             ResTab::Effects => effects::CATEGORIES
                 .iter()
                 .map(|(label, _)| *label)
@@ -411,6 +411,22 @@ fn place_sticker(c: &Ctx, path: &Path) {
     selected.set(Some(id));
 }
 
+/// Put a shape over the video at the playhead and select it.
+fn add_shape(c: &Ctx, index: usize) {
+    let (mut timeline, mut selected) = (c.timeline, c.selected);
+    let at = *c.pos.peek();
+    let new = shapes::add(&mut c.project.borrow_mut(), index, at, &c.locked_tracks.peek());
+    let Some(id) = new else { return };
+    // Straight to its colours.
+    let mut insp_tab = c.insp_tab;
+    insp_tab.set(super::inspector::InspTab::Shape);
+    timeline.set(editor::view(&c.project.borrow()));
+    if let Some(d) = monitor::timeline_data(&c.project.borrow()) {
+        c.monitor.send(Cmd::SetTimeline(d));
+    }
+    selected.set(Some(id));
+}
+
 /// Stickers. Pressing a card puts it over the video at the playhead.
 fn stickers_content(c: &Ctx, cat: usize, q: &str) -> Element {
     let own = c.clone();
@@ -420,8 +436,12 @@ fn stickers_content(c: &Ctx, cat: usize, q: &str) -> Element {
         .iter()
         .enumerate()
         .filter(|(_, s)| {
-            (cat == 0 || s.group == cat - 1) && (q.is_empty() || s.name.to_lowercase().contains(q))
+            (cat == 0 || cat == s.group + 2) && (q.is_empty() || s.name.to_lowercase().contains(q))
         })
+        .collect();
+    // Shapes have their own category, and are part of "Todo".
+    let forms: Vec<usize> = (0..shapes::SHAPES.len())
+        .filter(|i| cat <= 1 && (q.is_empty() || shapes::SHAPES[*i].1.to_lowercase().contains(q)))
         .collect();
 
     rsx! {
@@ -445,11 +465,26 @@ fn stickers_content(c: &Ctx, cat: usize, q: &str) -> Element {
                 "＋ Desde archivo"
             }
         }
-        div { class: "res-hint", "Pulsa una pegatina para ponerla en el cursor. Tamaño y posición: pestaña Vídeo de la derecha." }
-        if items.is_empty() {
+        div { class: "res-hint", "Pulsa una pegatina para ponerla en el cursor. Arrástrala en el reproductor para moverla; el tamaño, en la pestaña Vídeo." }
+        if items.is_empty() && forms.is_empty() {
             div { class: "res-empty", "Sin resultados." }
         } else {
             div { class: "res-grid",
+                for i in forms {
+                    div {
+                        key: "forma-{i}",
+                        class: "card sticker shape",
+                        title: "{shapes::SHAPES[i].1}",
+                        onclick: {
+                            let c = c.clone();
+                            move |_| add_shape(&c, i)
+                        },
+                        div { class: "card-thumb",
+                            img { src: "{shapes::thumb(i)}", draggable: "false" }
+                        }
+                        div { class: "card-name", "{shapes::SHAPES[i].1}" }
+                    }
+                }
                 for (i, s) in items {
                     div {
                         key: "{s.code}",

@@ -290,7 +290,7 @@ pub fn add(editor: &mut Editor, path: &Path, at: f64, locked: &HashSet<String>) 
 
 /// The lowest unlocked lane that is free for a new picture at `at` and in front
 /// of every clip it would share the screen with. Lanes are stored bottom first.
-fn lane_for(editor: &Editor, at: f64, length: f64, locked: &HashSet<String>) -> Option<String> {
+pub(crate) fn lane_for(editor: &Editor, at: f64, length: f64, locked: &HashSet<String>) -> Option<String> {
     let timeline = editor.project().active();
     let end = at + length;
     let above = timeline
