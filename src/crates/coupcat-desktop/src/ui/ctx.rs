@@ -101,6 +101,7 @@ pub struct Ctx {
     pub clipboard: Signal<Vec<crate::clipboard::Copied>>,
     /// A rectangle being dragged over the lanes to select clips.
     pub band: Signal<Option<super::timeline::Band>>,
+    pub placing: Signal<Option<super::place::Placing>>,
     pub cutout_job: Signal<Option<cutout::Job>>,
     pub cutting: Signal<bool>,
     pub cut_done: Signal<usize>,

@@ -213,6 +213,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     let group = use_signal(Vec::<String>::new);
     let clipboard = use_signal(Vec::<crate::clipboard::Copied>::new);
     let band = use_signal(|| None::<crate::ui::timeline::Band>);
+    let placing = use_signal(|| None::<crate::ui::place::Placing>);
     // The built-in effect catalogue, listed once.
     let fx_catalogue = use_hook(|| Rc::new(effects::catalogue()));
 
@@ -472,6 +473,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         group,
         clipboard,
         band,
+        placing,
         export_handle,
         exporting,
         export_stage,

@@ -694,6 +694,7 @@ pub enum InspKind {
     Audio,
     Text,
     Other,
+    Shape,
 }
 
 /// What kind of clip `clip_id` is, for choosing the inspector's tabs.
@@ -707,6 +708,7 @@ pub fn insp_kind(editor: &Editor, clip_id: &str) -> Option<InspKind> {
             ClipKind::Image => InspKind::Image,
             ClipKind::Audio => InspKind::Audio,
             ClipKind::Text => InspKind::Text,
+            ClipKind::Shape => InspKind::Shape,
             _ => InspKind::Other,
         })
 }

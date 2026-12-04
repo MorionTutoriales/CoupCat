@@ -95,6 +95,9 @@ El sonido de la vista previa lo pone el reproductor del motor
 (`concat-host/src/playback.rs`, compilado dentro de la app): mezcla todos los clips
 audibles como la exportación, y su reloj es el que sigue la imagen.
 
+Las formas básicas (`shapes.rs`) se dibujan como los títulos, y el clip seleccionado se mueve arrastrándolo en el
+reproductor (`ui/place.rs`).
+
 Las pegatinas (`stickers.rs`) son imágenes con transparencia que se ponen sobre el vídeo en el cursor; las
 incluidas son de Noto Emoji (ver `THIRD_PARTY_NOTICES.md`).
 

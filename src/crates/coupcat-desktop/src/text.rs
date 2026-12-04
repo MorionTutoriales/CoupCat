@@ -38,6 +38,13 @@ pub fn clips(editor: &Editor, width: u32, height: u32) -> Vec<ExportClip> {
     );
     let timeline = editor.project().active();
     for clip in &timeline.clips {
+        if clip.kind == ModelClipKind::Shape {
+            let track = timeline.tracks.iter().position(|t| t.id == clip.track_id);
+            if let Some(track) = track.filter(|t| timeline.tracks[*t].visible) {
+                list.extend(crate::shapes::rasterise(clip, track, width, height));
+            }
+            continue;
+        }
         if clip.kind != ModelClipKind::Text {
             continue;
         }

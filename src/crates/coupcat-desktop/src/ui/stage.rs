@@ -5,6 +5,7 @@
 
 use dioxus::prelude::*;
 
+use super::place;
 use super::Ctx;
 use crate::editor;
 use crate::monitor::{self, Cmd, fmt_time};
@@ -74,6 +75,9 @@ pub fn stage_panel(c: &Ctx) -> Element {
     let ratio = editor::ratio_id(cw, ch);
 
     let tl = timeline();
+    // Subscribe, so the pointer follows the selection and the playhead.
+    let _ = (c.selected.read(), pos());
+    let movable = place::movable(c).is_some();
     let has_clip = tl.clip_count > 0;
     let tl_seconds = tl.duration.max(dur()).max(10.0);
 
@@ -96,8 +100,17 @@ pub fn stage_panel(c: &Ctx) -> Element {
                 }
             }
             div {
-                class: "stage-view",
+                class: if movable { "stage-view movable" } else { "stage-view" },
+                onmousedown: {
+                    let c = c.clone();
+                    move |e: MouseEvent| place::start(&c, &e)
+                },
+                onmousemove: {
+                    let c = c.clone();
+                    move |e: MouseEvent| place::drag(&c, &e)
+                },
                 onmouseup: move |_| {
+                    place::end(&ctx);
                     let Some(fx) = dragging_fx() else { return };
                     dragging_fx.set(None);
                     // The picture on top at the playhead takes the effect.
@@ -113,7 +126,7 @@ pub fn stage_panel(c: &Ctx) -> Element {
                     }
                 },
                 match frame() {
-                    Some(src) => rsx! { img { class: "frame", src: "{src}" } },
+                    Some(src) => rsx! { img { class: "frame", src: "{src}", draggable: "false" } },
                     None => rsx! {
                         div { class: "empty",
                             if loading() {
