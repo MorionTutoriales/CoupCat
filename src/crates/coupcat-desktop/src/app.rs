@@ -210,6 +210,9 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     });
     // The selected clip (for the effects panel).
     let selected = use_signal(|| None::<String>);
+    let group = use_signal(Vec::<String>::new);
+    let clipboard = use_signal(Vec::<crate::clipboard::Copied>::new);
+    let band = use_signal(|| None::<crate::ui::timeline::Band>);
     // The built-in effect catalogue, listed once.
     let fx_catalogue = use_hook(|| Rc::new(effects::catalogue()));
 
@@ -388,6 +391,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         media,
         timeline,
         selected,
+        clipboard,
         project_path,
         saved_snap,
         file_msg,
@@ -465,6 +469,9 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         wave_rev,
         thumb_rev,
         selected,
+        group,
+        clipboard,
+        band,
         export_handle,
         exporting,
         export_stage,

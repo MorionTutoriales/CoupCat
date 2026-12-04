@@ -36,6 +36,7 @@ pub struct Files {
     pub media: Signal<Vec<editor::MediaView>>,
     pub timeline: Signal<TimelineView>,
     pub selected: Signal<Option<String>>,
+    pub clipboard: Signal<Vec<crate::clipboard::Copied>>,
     /// The project file on disk, once the project was saved or opened.
     pub project_path: Signal<Option<PathBuf>>,
     /// The project as last saved/opened/created: "unsaved changes" is any
@@ -85,6 +86,8 @@ impl Files {
         media.set(editor::media_list(&self.project.borrow()));
         timeline.set(editor::view(&self.project.borrow()));
         selected.set(None);
+        let mut clipboard = self.clipboard;
+        clipboard.set(Vec::new());
         match monitor::timeline_data(&self.project.borrow()) {
             Some(d) => {
                 self.monitor.send(Cmd::SetTimeline(d));
