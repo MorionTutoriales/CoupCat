@@ -8,6 +8,7 @@
 //! titles, at the playhead).
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
@@ -18,7 +19,7 @@ use super::inspector::TRANSITIONS;
 use super::util::{dur_label, kind_icon, library_thumb};
 use crate::editor::{self, MediaView, TimelineView};
 use crate::monitor::{self, Cmd};
-use crate::{captions, effects, fx_cards, text};
+use crate::{captions, effects, fx_cards, stickers, text};
 
 /// The tabs of the resources panel.
 #[derive(Clone, Copy, PartialEq)]
@@ -26,16 +27,18 @@ pub enum ResTab {
     Media,
     Audio,
     Text,
+    Stickers,
     Effects,
     Transitions,
     Captions,
 }
 
 impl ResTab {
-    const ALL: [ResTab; 6] = [
+    const ALL: [ResTab; 7] = [
         ResTab::Media,
         ResTab::Audio,
         ResTab::Text,
+        ResTab::Stickers,
         ResTab::Effects,
         ResTab::Transitions,
         ResTab::Captions,
@@ -46,6 +49,7 @@ impl ResTab {
             ResTab::Media => "Importar",
             ResTab::Audio => "Audio",
             ResTab::Text => "Texto",
+            ResTab::Stickers => "Pegatinas",
             ResTab::Effects => "Efectos",
             ResTab::Transitions => "Transiciones",
             ResTab::Captions => "Subtítulos",
@@ -57,6 +61,7 @@ impl ResTab {
             ResTab::Media => "📁",
             ResTab::Audio => "🎵",
             ResTab::Text => "T",
+            ResTab::Stickers => "😀",
             ResTab::Effects => "✨",
             ResTab::Transitions => "⇄",
             ResTab::Captions => "💬",
@@ -68,6 +73,7 @@ impl ResTab {
         match self {
             ResTab::Media => vec!["Vídeo", "Imagen"],
             ResTab::Text => text::PRESET_GROUPS.to_vec(),
+            ResTab::Stickers => stickers::GROUPS.to_vec(),
             ResTab::Effects => effects::CATEGORIES
                 .iter()
                 .map(|(label, _)| *label)
@@ -81,6 +87,7 @@ impl ResTab {
             ResTab::Media => "Buscar en la librería",
             ResTab::Audio => "Buscar audio",
             ResTab::Text => "Buscar plantillas de texto",
+            ResTab::Stickers => "Buscar pegatinas",
             ResTab::Effects => "Buscar efectos",
             ResTab::Transitions => "Buscar transiciones",
             ResTab::Captions => "",
@@ -167,6 +174,7 @@ pub fn resources_panel(c: &Ctx) -> Element {
         ResTab::Media => media_content(c, false, cat, &q),
         ResTab::Audio => media_content(c, true, cat, &q),
         ResTab::Text => text_content(c, cat, &q),
+        ResTab::Stickers => stickers_content(c, cat, &q),
         ResTab::Effects => effects_content(c, cat, &q),
         ResTab::Transitions => transitions_content(c, &q),
         ResTab::Captions => captions_content(c),
@@ -378,6 +386,108 @@ fn text_content(c: &Ctx, cat: usize, q: &str) -> Element {
                             span { style: "{p.css}", "{p.sample}" }
                         }
                         div { class: "card-name", "{p.name}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Put the picture at `path` over the video at the playhead and select it.
+fn place_sticker(c: &Ctx, path: &Path) {
+    let (mut media, mut timeline, mut selected) = (c.media, c.timeline, c.selected);
+    let mut error = c.error;
+    let at = *c.pos.peek();
+    let new = stickers::add(&mut c.project.borrow_mut(), path, at, &c.locked_tracks.peek());
+    let Some(id) = new else {
+        error.set(Some(format!("No se pudo añadir la imagen {}", path.display())));
+        return;
+    };
+    media.set(editor::media_list(&c.project.borrow()));
+    timeline.set(editor::view(&c.project.borrow()));
+    if let Some(d) = monitor::timeline_data(&c.project.borrow()) {
+        c.monitor.send(Cmd::SetTimeline(d));
+    }
+    selected.set(Some(id));
+}
+
+/// Stickers. Pressing a card puts it over the video at the playhead.
+fn stickers_content(c: &Ctx, cat: usize, q: &str) -> Element {
+    let own = c.clone();
+    let mut hover = c.fx_hover;
+    let hovered = hover().map(|(id, _)| id);
+    let items: Vec<(usize, &stickers::Sticker)> = stickers::STICKERS
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            (cat == 0 || s.group == cat - 1) && (q.is_empty() || s.name.to_lowercase().contains(q))
+        })
+        .collect();
+
+    rsx! {
+        div { class: "res-actions",
+            button {
+                class: "import",
+                title: "Usar una imagen de tu equipo (PNG o WebP con transparencia)",
+                onclick: move |_| {
+                    let c = own.clone();
+                    spawn(async move {
+                        let picked = rfd::AsyncFileDialog::new()
+                            .add_filter("Imagen", &["png", "webp", "gif", "jpg", "jpeg"])
+                            .set_title("Elegir una pegatina")
+                            .pick_file()
+                            .await;
+                        if let Some(file) = picked {
+                            place_sticker(&c, file.path());
+                        }
+                    });
+                },
+                "＋ Desde archivo"
+            }
+        }
+        div { class: "res-hint", "Pulsa una pegatina para ponerla en el cursor. Tamaño y posición: pestaña Vídeo de la derecha." }
+        if items.is_empty() {
+            div { class: "res-empty", "Sin resultados." }
+        } else {
+            div { class: "res-grid",
+                for (i, s) in items {
+                    div {
+                        key: "{s.code}",
+                        class: "card sticker",
+                        title: "{s.name}",
+                        onclick: {
+                            let c = c.clone();
+                            move |_| match stickers::file(&stickers::STICKERS[i]) {
+                                Ok(path) => place_sticker(&c, &path),
+                                Err(e) => {
+                                    let mut error = c.error;
+                                    error.set(Some(format!("No se pudo guardar la pegatina: {e}")));
+                                }
+                            }
+                        },
+                        div {
+                            class: "card-thumb",
+                            onmouseenter: move |_| {
+                                if s.motion.is_some() {
+                                    hover.set(Some((s.code.to_string(), 0)));
+                                }
+                            },
+                            onmouseleave: move |_| {
+                                if hover.peek().as_ref().is_some_and(|(h, _)| h == s.code) {
+                                    hover.set(None);
+                                }
+                            },
+                            // The animation plays while the pointer is on the card.
+                            if hovered.as_deref() == Some(s.code) {
+                                img { src: stickers::moving(s).unwrap_or_default(), draggable: "false" }
+                            } else {
+                                img { src: "{stickers::thumb(i)}", draggable: "false" }
+                            }
+                            if s.motion.is_some() {
+                                span { class: "card-play", "▶" }
+                            }
+                        }
+                        div { class: "card-name", "{s.name}" }
                     }
                 }
             }
