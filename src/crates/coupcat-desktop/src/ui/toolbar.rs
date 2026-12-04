@@ -8,6 +8,7 @@
 use dioxus::prelude::*;
 
 use super::Ctx;
+use super::selection;
 use super::timeline::{PPS_DEFAULT, clamp_pps, pps_to_slider, slider_to_pps, zoom_script};
 use crate::editor::{self, TimelineView};
 use crate::monitor::{self, Cmd};
@@ -70,7 +71,13 @@ pub fn toolbar(c: &Ctx) -> Element {
     let on_delete = {
         let project = project.clone();
         let monitor = monitor.clone();
+        let ctx = c.clone();
         move |_| {
+            // Several chosen clips go together.
+            if selection::current(&ctx).len() > 1 {
+                selection::delete(&ctx);
+                return;
+            }
             // The chosen clip if there is one, else what is under the playhead.
             let chosen = chosen_clip(&timeline.peek(), selected.peek().as_deref());
             match chosen {
@@ -152,8 +159,32 @@ pub fn toolbar(c: &Ctx) -> Element {
             button {
                 id: "btn-delete", class: "tool", disabled: !has_clip, onclick: on_delete,
                 "data-sel": if has_chosen { "1" } else { "0" },
-                title: if has_chosen { "Eliminar el clip seleccionado (Supr)" } else { "Eliminar lo que hay bajo el cabezal" },
+                title: if has_chosen { "Eliminar lo seleccionado (Supr)" } else { "Eliminar lo que hay bajo el cabezal" },
                 "🗑 Eliminar"
+            }
+            button {
+                id: "btn-duplicate", class: "tool", disabled: !has_chosen,
+                title: "Duplicar la selección (Ctrl+D)",
+                onclick: {
+                    let ctx = c.clone();
+                    move |_| selection::duplicate(&ctx)
+                },
+                "⧉ Duplicar"
+            }
+            // Pressed by Ctrl+C and Ctrl+V.
+            button {
+                id: "btn-copy", hidden: true,
+                onclick: {
+                    let ctx = c.clone();
+                    move |_| selection::copy(&ctx)
+                },
+            }
+            button {
+                id: "btn-paste", hidden: true,
+                onclick: {
+                    let ctx = c.clone();
+                    move |_| selection::paste(&ctx)
+                },
             }
             span { class: "tb-sep" }
             button { class: "tool", onclick: on_add_text, title: "Añadir título en el cursor", "T Texto" }

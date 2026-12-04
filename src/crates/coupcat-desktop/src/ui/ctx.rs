@@ -95,6 +95,12 @@ pub struct Ctx {
 
     // ---- Selection and its tools
     pub selected: Signal<Option<String>>,
+    /// All of a multiple selection; see [`super::selection`].
+    pub group: Signal<Vec<String>>,
+    /// The clips copied with Ctrl+C.
+    pub clipboard: Signal<Vec<crate::clipboard::Copied>>,
+    /// A rectangle being dragged over the lanes to select clips.
+    pub band: Signal<Option<super::timeline::Band>>,
     pub cutout_job: Signal<Option<cutout::Job>>,
     pub cutting: Signal<bool>,
     pub cut_done: Signal<usize>,

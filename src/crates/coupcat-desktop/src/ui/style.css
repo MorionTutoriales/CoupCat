@@ -385,7 +385,7 @@
         background-image: repeating-linear-gradient(135deg, transparent 0 8px, rgba(255,255,255,.04) 8px 16px);
     }
     .lane.locked .clip { cursor: not-allowed; }
-    .lanes { position: relative; display: flex; flex-direction: column; gap: 4px; min-height: 100%; }
+    .lanes { position: relative; display: flex; flex-direction: column; gap: 4px; min-height: 100%; min-width: 100%; }
     .lane {
         position: relative; height: 40px; background: #12141a;
         border-radius: var(--radius-sm); border: 1px solid #22252f;
@@ -402,6 +402,10 @@
         position: absolute; top: 3px; bottom: 3px; border-radius: 4px; box-sizing: border-box;
         border: 2px dashed var(--accent); background: rgba(0, 200, 220, .18);
         pointer-events: none; z-index: 6; overflow: hidden; display: flex; align-items: flex-start;
+    }
+    .tl-band {
+        position: absolute; top: 0; bottom: 0; box-sizing: border-box; pointer-events: none; z-index: 5;
+        border: 1px solid var(--accent); background: rgba(0, 200, 220, .12);
     }
     .ghost-time { font-size: 10px; padding: 1px 4px; color: var(--text); background: rgba(0,0,0,.45); border-radius: 0 0 3px 0; white-space: nowrap; }
     .clip.sel { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn), 0 1px 3px rgba(0,0,0,.4); }

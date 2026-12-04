@@ -11,6 +11,7 @@
 
 mod app;
 mod captions;
+mod clipboard;
 mod cutout;
 mod editor;
 mod effects;

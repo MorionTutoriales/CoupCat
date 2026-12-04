@@ -5,7 +5,9 @@
 use dioxus::prelude::*;
 
 use super::Ctx;
+use super::selection;
 use super::toolbar::toolbar;
+use crate::clipboard;
 use crate::editor::{self, TimelineView};
 use crate::monitor::{self, Cmd, fmt_time};
 use crate::peaks;
@@ -91,7 +93,7 @@ pub fn snap_drag(
     dsec: f64,
 ) -> (f64, Option<f64>) {
     let mut targets = vec![0.0, playhead];
-    for c in tl.clips.iter().filter(|c| c.id != d.clip_id) {
+    for c in tl.clips.iter().filter(|c| c.id != d.clip_id && !d.others.contains(&c.id)) {
         targets.push(c.start);
         targets.push(c.start + c.duration);
     }
@@ -174,6 +176,82 @@ pub struct Drag {
     /// Mouse page-x where the drag began, and where it is now (pixels).
     pub start_px: f64,
     pub cur_px: f64,
+    /// The other selected clips, which a move takes along.
+    pub others: Vec<String>,
+}
+
+/// A selection rectangle being dragged from an empty spot of a lane.
+#[derive(Clone, PartialEq)]
+pub struct Band {
+    /// The lanes it started on and is over.
+    pub from_lane: usize,
+    pub to_lane: usize,
+    /// Where it started, in seconds, and the page x of the press and now.
+    pub from: f64,
+    pub start_px: f64,
+    pub cur_px: f64,
+    /// The selection it adds to (Ctrl or Shift held).
+    pub keep: Vec<String>,
+}
+
+impl Band {
+    /// Whether the pointer moved enough to mean a rectangle, not a click.
+    pub fn drawn(&self, current_lane: usize) -> bool {
+        (self.cur_px - self.start_px).abs() >= 4.0 || current_lane != self.from_lane
+    }
+
+    /// The span in seconds, earliest first.
+    pub fn span(&self, pps: f64) -> (f64, f64) {
+        let to = (self.from + (self.cur_px - self.start_px) / pps).max(0.0);
+        (self.from.min(to), self.from.max(to))
+    }
+
+    /// The clips it takes: what it keeps, and every clip it touches.
+    pub fn takes(&self, tl: &TimelineView, pps: f64) -> Vec<String> {
+        let mut ids = self.keep.clone();
+        if !self.drawn(self.to_lane) {
+            return ids;
+        }
+        let (from, to) = self.span(pps);
+        let lanes = self.from_lane.min(self.to_lane)..=self.from_lane.max(self.to_lane);
+        for c in &tl.clips {
+            if lanes.contains(&c.track)
+                && c.start < to
+                && c.start + c.duration > from
+                && !ids.contains(&c.id)
+            {
+                ids.push(c.id.clone());
+            }
+        }
+        ids
+    }
+}
+
+/// The moves a drag of a group amounts to: the dragged clip's travel and
+/// change of lane, given to every clip.
+fn group_travel(
+    project: &concat_project::Editor,
+    d: &Drag,
+    tl: &TimelineView,
+    target_track: &str,
+    seconds: f64,
+    locked: &std::collections::HashSet<String>,
+) -> Vec<concat_project::commands::ClipMove> {
+    let lane = |id: &str| tl.track_ids.iter().position(|t| t == id).unwrap_or(0) as isize;
+    let mut ids = vec![d.clip_id.clone()];
+    ids.extend(d.others.iter().cloned());
+    let moves = clipboard::group_moves(
+        project,
+        &ids,
+        seconds,
+        lane(target_track) - lane(&d.track_id),
+        locked,
+    );
+    project
+        .project()
+        .active()
+        .resolve_moves(&moves)
+        .unwrap_or_default()
 }
 
 pub fn timeline_panel(c: &Ctx) -> Element {
@@ -196,6 +274,8 @@ pub fn timeline_panel(c: &Ctx) -> Element {
     let wave_rev = c.wave_rev;
     let mut selected = c.selected;
     let mut dragging_fx = c.dragging_fx;
+    let mut group = c.group;
+    let mut band = c.band;
     let c_ctx = c.clone();
     let pps = (c.pps)();
     let snap_on = (c.snap)();
@@ -267,6 +347,11 @@ pub fn timeline_panel(c: &Ctx) -> Element {
     };
 
     let on_drag_move = move |e: MouseEvent| {
+        let held = band.peek().clone();
+        if let Some(mut b) = held {
+            b.cur_px = e.page_coordinates().x;
+            band.set(Some(b));
+        }
         let mut d = drag();
         if let Some(inner) = d.as_mut() {
             inner.cur_px = e.page_coordinates().x;
@@ -279,10 +364,18 @@ pub fn timeline_panel(c: &Ctx) -> Element {
     let end_drag = {
         let project = project.clone();
         let monitor = monitor.clone();
+        let ctx = c.clone();
         move || {
             let project = project.clone();
             let monitor = monitor.clone();
+            let ctx = ctx.clone();
             move |_: MouseEvent| {
+                let held = band.peek().clone();
+                if let Some(b) = held {
+                    band.set(None);
+                    selection::select(&ctx, b.takes(&timeline.peek(), pps));
+                    return;
+                }
                 let Some(d) = drag() else { return };
                 drag.set(None);
                 // Where to drop: the lane under the cursor, else the clip's own.
@@ -300,6 +393,10 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                 // Changing lanes counts as a move even with no horizontal travel.
                 let changed_track = d.mode == DragMode::Move && target_track != d.track_id;
                 if dpx.abs() < 2.0 && !changed_track {
+                    // A click on one of several selected clips leaves just it.
+                    if d.mode == DragMode::Move && !d.others.is_empty() {
+                        selection::select(&ctx, vec![d.clip_id.clone()]);
+                    }
                     return;
                 }
                 let raw = dpx / pps;
@@ -308,9 +405,16 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                 } else {
                     raw
                 };
+                let travel = (d.mode == DragMode::Move && !d.others.is_empty()).then(|| {
+                    group_travel(&project.borrow(), &d, &timeline(), &target_track, dsec, &locked_tracks())
+                });
                 {
                     let mut ed = project.borrow_mut();
                     match d.mode {
+                        DragMode::Move if travel.is_some() => {
+                            let moves = travel.unwrap_or_default();
+                            let _ = ed.apply(concat_project::Command::MoveClips { moves });
+                        }
                         DragMode::Move => {
                             editor::move_clip(
                                 &mut ed,
@@ -345,7 +449,12 @@ pub fn timeline_panel(c: &Ctx) -> Element {
 
     let _wave_rev = wave_rev(); // subscribe: re-render when peaks arrive
 
-    let selected_now = selected();
+    // What shows as selected: the selection, or what the rectangle would take.
+    let band_now = band();
+    let selected_now: Vec<String> = match &band_now {
+        Some(b) => b.takes(&tl, pps),
+        None => selection::chosen(selected().as_deref(), &group(), &tl),
+    };
 
     let has_clip = tl.clip_count > 0;
 
@@ -395,7 +504,34 @@ pub fn timeline_panel(c: &Ctx) -> Element {
     // The ghost: where the clip being dragged will really land, as the engine
     // places it. For a clip of the timeline, the lane under the pointer and the
     // snapped start; for a library item, where the pointer is.
-    let ghost: Option<Ghost> = if let Some(d) = drag_now.as_ref().filter(|d| d.mode == DragMode::Move) {
+    let group_ghosts: Vec<Ghost> = match drag_now.as_ref() {
+        Some(d) if d.mode == DragMode::Move && !d.others.is_empty() => {
+            let mut target = drop_now
+                .and_then(|l| tl.track_ids.get(l).cloned())
+                .unwrap_or_else(|| d.track_id.clone());
+            if locked_now.contains(&target) {
+                target = d.track_id.clone();
+            }
+            let dpx = d.cur_px - d.start_px;
+            let raw = dpx / pps;
+            let dsec = if snap_on { snap_drag(d, &tl, pos(), pps, raw).0 } else { raw };
+            if dpx.abs() < 2.0 && target == d.track_id {
+                Vec::new()
+            } else {
+                group_travel(&project.borrow(), d, &tl, &target, dsec, &locked_now)
+                    .into_iter()
+                    .filter_map(|m| {
+                        let lane = tl.track_ids.iter().position(|t| *t == m.track_id)?;
+                        let duration = tl.clips.iter().find(|c| c.id == m.clip_id)?.duration;
+                        Some(Ghost { lane, start: m.start, duration })
+                    })
+                    .collect()
+            }
+        }
+        _ => Vec::new(),
+    };
+
+    let ghost: Option<Ghost> = if let Some(d) = drag_now.as_ref().filter(|d| d.mode == DragMode::Move && d.others.is_empty()) {
         let mut target = drop_now
             .and_then(|l| tl.track_ids.get(l).cloned())
             .unwrap_or_else(|| d.track_id.clone());
@@ -599,9 +735,21 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                             class: "{lane_cls[lane]}",
                             onmousedown: {
                                 let monitor = monitor.clone();
+                                let ctx = c_ctx.clone();
                                 move |e: MouseEvent| {
-                                    scrubbing.set(true);
-                                    monitor.send(Cmd::Seek((e.element_coordinates().x / pps).max(0.0)));
+                                    let at = (e.element_coordinates().x / pps).max(0.0);
+                                    monitor.send(Cmd::Seek(at));
+                                    let adding = e.modifiers().ctrl() || e.modifiers().shift();
+                                    let keep = if adding { selection::current(&ctx) } else { Vec::new() };
+                                    let x = e.page_coordinates().x;
+                                    band.set(Some(Band {
+                                        from_lane: lane,
+                                        to_lane: lane,
+                                        from: at,
+                                        start_px: x,
+                                        cur_px: x,
+                                        keep,
+                                    }));
                                 }
                             },
                             onmousemove: {
@@ -624,6 +772,11 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                                 if drag().is_some() {
                                     drop_lane.set(Some(lane));
                                 }
+                                let held = band.peek().clone();
+                                if let Some(mut b) = held {
+                                    b.to_lane = lane;
+                                    band.set(Some(b));
+                                }
                             },
                             onmouseup: {
                                 let mut on_drop_media = on_drop_media.clone();
@@ -642,11 +795,29 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                                     span { class: "ghost-time", "{ruler_label(g.start, 0.1)}" }
                                 }
                             }
+                            for (i, g) in group_ghosts.iter().enumerate().filter(|(_, g)| g.lane == lane) {
+                                div {
+                                    key: "ghost-{i}",
+                                    class: "clip-ghost",
+                                    style: "left: {g.start * pps}px; width: {(g.duration * pps).max(3.0)}px;",
+                                    "data-start": "{g.start}",
+                                    span { class: "ghost-time", "{ruler_label(g.start, 0.1)}" }
+                                }
+                            }
+                            if let Some(b) = band_now.as_ref().filter(|b| {
+                                b.drawn(b.to_lane) && (b.from_lane.min(b.to_lane)..=b.from_lane.max(b.to_lane)).contains(&lane)
+                            }) {
+                                div {
+                                    class: "tl-band",
+                                    style: "left: {b.span(pps).0 * pps}px; width: {(b.span(pps).1 - b.span(pps).0) * pps}px;",
+                                }
+                            }
                             {tl.clips.iter().filter(move |c| c.track == lane).map(|c| {
                                         let mut left = c.start * pps;
                                         let mut width = (c.duration * pps).max(3.0);
                                         if let Some(d) = drag_now.as_ref() {
-                                            if d.clip_id == c.id {
+                                            let along = d.mode == DragMode::Move && d.others.contains(&c.id);
+                                            if d.clip_id == c.id || along {
                                                 let raw = (d.cur_px - d.start_px) / pps;
                                                 let dpx = if snap_on {
                                                     snap_drag(d, &tl, pos(), pps, raw).0 * pps
@@ -662,18 +833,37 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                                         }
                                         let left = left.max(0.0);
                                         let width = width.max(3.0);
-                                        let sel_cls = if selected_now.as_deref() == Some(c.id.as_str()) {
+                                        let sel_cls = if selected_now.contains(&c.id) {
                                             " sel"
                                         } else {
                                             ""
                                         };
                                         let clip_locked = locked_now.contains(&c.track_id);
                                         let mk = |mode: DragMode| {
+                                            let ctx = c_ctx.clone();
                                             let cid = c.id.clone();
                                             let tid = c.track_id.clone();
                                             let (os, od) = (c.start, c.duration);
                                             move |e: MouseEvent| {
                                                 e.stop_propagation();
+                                                let now = selection::current(&ctx);
+                                                if e.modifiers().ctrl() || e.modifiers().shift() {
+                                                    let (primary, ids) = selection::toggled(now, &cid);
+                                                    selected.set(primary);
+                                                    group.set(ids);
+                                                    return;
+                                                }
+                                                // Pressing one of several keeps them all, to
+                                                // be dragged together; a trim is of one clip.
+                                                let others: Vec<String> =
+                                                    if mode == DragMode::Move && now.contains(&cid) {
+                                                        now.into_iter().filter(|id| *id != cid).collect()
+                                                    } else {
+                                                        Vec::new()
+                                                    };
+                                                if others.is_empty() {
+                                                    group.set(Vec::new());
+                                                }
                                                 selected.set(Some(cid.clone()));
                                                 // A locked lane's clips can be selected, not edited.
                                                 if clip_locked {
@@ -688,6 +878,7 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                                                     orig_dur: od,
                                                     start_px: x,
                                                     cur_px: x,
+                                                    others,
                                                 }));
                                             }
                                         };
@@ -743,7 +934,7 @@ pub fn timeline_panel(c: &Ctx) -> Element {
           }
             div { class: "tl-status",
                 span { class: "tl-status-text",
-                    "Arrastra el cabezal (o la regla) para moverte · el cuerpo del clip para moverlo · los bordes para recortar · {tl.clip_count} clip(s) · {tl.track_count} pista(s)"
+                    "Arrastra la regla para moverte · el clip para moverlo · los bordes para recortar · un hueco para seleccionar varios · {tl.clip_count} clip(s) · {tl.track_count} pista(s)"
                 }
                 button {
                     class: "tl-sbtn",
@@ -784,7 +975,31 @@ mod tests {
             orig_dur: dur,
             start_px: 0.0,
             cur_px: 0.0,
+            others: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_band_takes_the_clips_it_touches() {
+        let mut ed = concat_project::Editor::new();
+        let a = crate::text::add_text(&mut ed, 0.0).unwrap();
+        let b = crate::text::add_text(&mut ed, 10.0).unwrap();
+        let tl = crate::editor::view(&ed);
+        let lane = tl.clips[0].track;
+        let mut band = Band {
+            from_lane: lane,
+            to_lane: lane,
+            from: 20.0,
+            start_px: 0.0,
+            cur_px: -2.0,
+            keep: Vec::new(),
+        };
+        // A press that has not moved takes nothing.
+        assert!(band.takes(&tl, 10.0).is_empty());
+        band.cur_px = -85.0; // back to 11.5 s
+        assert_eq!(band.takes(&tl, 10.0), vec![b.clone()]);
+        band.cur_px = -500.0;
+        assert_eq!(band.takes(&tl, 10.0), vec![a, b]);
     }
 
     #[test]
