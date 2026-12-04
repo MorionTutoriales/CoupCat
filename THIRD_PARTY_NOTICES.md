@@ -262,3 +262,11 @@ https://unsplash.com/photos/2v921tlqdXE), used under the Unsplash License. The s
 and is embedded in the app; each card is the effect's own shader run over
 it on the GPU when the app first needs the card (`concat-host`'s
 `cards.rs`).
+
+## Sticker pictures (Noto Emoji)
+
+The built-in stickers are 64 pictures from Noto Emoji by Google
+(https://github.com/googlefonts/noto-emoji, `2D/png/512`), copyright Google,
+used unmodified under the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). They live at
+`src/crates/coupcat-desktop/assets/stickers/` and are embedded in the app.

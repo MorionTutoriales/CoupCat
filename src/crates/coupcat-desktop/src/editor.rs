@@ -68,8 +68,22 @@ fn kind_class(kind: ClipKind) -> &'static str {
     }
 }
 
+/// A single picture rather than a moving one: a picture's extension and no
+/// more than a frame of length (an animated GIF or WebP lasts longer).
+fn is_still(info: &MediaInfo, path: &Path) -> bool {
+    let picture = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"]
+            .contains(&e.to_ascii_lowercase().as_str())
+    });
+    let frame = info
+        .video
+        .as_ref()
+        .map_or(0.1, |v| v.frame_rate.frame_duration().as_f64() * 1.5);
+    picture && info.duration.is_none_or(|d| d.as_f64() <= frame)
+}
+
 /// Build a [`NewMedia`] from a probed file.
-fn new_media(info: &MediaInfo, path: &Path) -> NewMedia {
+pub fn new_media(info: &MediaInfo, path: &Path) -> NewMedia {
     let video = info.video.as_ref();
     let name = path
         .file_name()
@@ -83,7 +97,9 @@ fn new_media(info: &MediaInfo, path: &Path) -> NewMedia {
         path: path.to_string_lossy().into_owned(),
         name,
         duration: info.duration.map(|r| r.as_f64()),
-        kind: if video.is_some() {
+        kind: if video.is_some() && is_still(info, path) {
+            MediaKind::Image
+        } else if video.is_some() {
             MediaKind::Video
         } else {
             MediaKind::Audio

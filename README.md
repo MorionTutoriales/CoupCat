@@ -93,6 +93,9 @@ El sonido de la vista previa lo pone el reproductor del motor
 (`concat-host/src/playback.rs`, compilado dentro de la app): mezcla todos los clips
 audibles como la exportación, y su reloj es el que sigue la imagen.
 
+Las pegatinas (`stickers.rs`) son imágenes con transparencia que se ponen sobre el vídeo en el cursor; las
+incluidas son de Noto Emoji (ver `THIRD_PARTY_NOTICES.md`).
+
 Las demás piezas (`editor.rs`, `monitor.rs`, `effects.rs`, `text.rs`, `captions.rs`,
 `cutout.rs`, `export.rs`, `project_file.rs`…) son la lógica que la interfaz usa. Una región es
 una función normal que recibe `&Ctx` y devuelve el `rsx!` de esa zona.
