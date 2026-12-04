@@ -332,6 +332,25 @@ mod tests {
     }
 
     #[test]
+    fn stickers_can_be_duplicated() {
+        let dir = tempfile::tempdir().unwrap();
+        let animated = STICKERS.iter().find(|s| s.motion.is_some()).unwrap();
+        let gif = repeated(animated.motion.as_ref().unwrap().gif, 6);
+        for (name, bytes) in [("s.png", STICKERS.last().unwrap().png.to_vec()), ("a.gif", gif)] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let mut editor = Editor::default();
+            let none = HashSet::new();
+            let id = add(&mut editor, &path, 0.0, &none).unwrap();
+            let copies = crate::clipboard::duplicate(&mut editor, std::slice::from_ref(&id), &none);
+            assert_eq!(copies.len(), 1, "{name}");
+            let tl = editor.project().active();
+            let (a, b) = (tl.clip(&id).unwrap(), tl.clip(&copies[0]).unwrap());
+            assert!((a.duration - b.duration).abs() < 0.05, "{name} {} {}", a.duration, b.duration);
+        }
+    }
+
+    #[test]
     fn stickers_stack_in_front_and_undo_in_one_step() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("s.png");
