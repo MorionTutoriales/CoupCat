@@ -143,6 +143,21 @@ pub fn add_text(editor: &mut Editor, start: f64) -> Option<String> {
     add_styled(editor, start, base("Texto"))
 }
 
+/// Add a title with these words, for `duration` seconds (one undo step).
+pub fn add_words(editor: &mut Editor, start: f64, content: &str, duration: f64) -> Option<String> {
+    editor
+        .apply(Command::AddTextClip {
+            track_id: None,
+            above: true,
+            start,
+            style: Some(base(content)),
+            duration: Some(duration),
+            offset_y: None,
+        })
+        .ok()?
+        .created_id
+}
+
 /// Add a title with this look at `start`, above the picture.
 fn add_styled(editor: &mut Editor, start: f64, style: TextStyle) -> Option<String> {
     editor

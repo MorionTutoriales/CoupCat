@@ -31,7 +31,7 @@ pub struct Loaded {
 }
 
 /// CoupCat's per-user data folder (recent list, crash recovery).
-fn app_dir() -> PathBuf {
+pub fn app_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);

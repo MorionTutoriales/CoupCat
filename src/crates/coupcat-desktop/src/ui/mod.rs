@@ -3,6 +3,7 @@
 //! The window's interface, split by region. `app::app` owns the state and the
 //! background tasks and composes these.
 
+pub mod agent;
 pub mod banners;
 pub mod ctx;
 pub mod export_dialog;

@@ -131,6 +131,9 @@ pub struct Ctx {
     /// Local time (`hh:mm:ss`) of the last save or autosave, for the top bar.
     pub saved_at: Signal<Option<String>>,
 
+    // ---- Agent mode (MCP)
+    pub agent: super::agent::Agent,
+
     // ---- Screen recorder
     pub rec: Recorder,
 

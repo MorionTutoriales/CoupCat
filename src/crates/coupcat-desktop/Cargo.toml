@@ -54,6 +54,8 @@ concat-effects.workspace = true
 # The GPU compositor the effect previews are drawn on.
 concat-render.workspace = true
 concat-text.workspace = true
+# The agent mode's key (#67).
+uuid = { version = "1", features = ["v4"] }
 # Project files: the engine's document is JSON.
 serde_json.workspace = true
 # Background removal (person cutout): on-device inference via ONNX Runtime,
