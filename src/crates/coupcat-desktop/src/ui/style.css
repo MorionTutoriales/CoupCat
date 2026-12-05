@@ -573,6 +573,7 @@
     .ratio-select { font-size: 11px; padding: 2px 6px; }
     .ratio-gear { height: 24px; padding: 0 8px; font-size: 11px; }
     .set-num { width: 80px; }
+    .agent-on { color: var(--danger); }
     .fit-row { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12px; }
     .fit-row > span { flex: 1; color: var(--muted); }
     .stage-ctrl-end { display: flex; justify-content: flex-end; gap: 6px; }

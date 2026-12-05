@@ -16,6 +16,8 @@ pub fn topbar(c: &Ctx) -> Element {
     let timeline = c.timeline;
     let exporting = c.exporting;
     let project_path = c.project_path;
+    let mut agent_open = c.agent.open;
+    let agent_on = c.agent.live.read().is_some();
     let mut menu_open = c.menu_open;
     let mut shortcuts_open = c.shortcuts_open;
     let saved_at = c.saved_at;
@@ -129,6 +131,14 @@ pub fn topbar(c: &Ctx) -> Element {
                             },
                             span { "Ajustes del proyecto…" }
                         }
+                        button {
+                            id: "btn-agent", class: "menu-item",
+                            onclick: move |_| {
+                                menu_open.set(false);
+                                agent_open.set(true);
+                            },
+                            span { "Conectar un agente (MCP)…" }
+                        }
                         div { class: "menu-sep", "Proyectos recientes" }
                         if recent_list.is_empty() {
                             div { class: "menu-empty", "Aún no hay proyectos recientes." }
@@ -162,6 +172,15 @@ pub fn topbar(c: &Ctx) -> Element {
                 }
             }
             div { class: "top-right",
+                if agent_on {
+                    button {
+                        class: "tool agent-on",
+                        id: "agent-badge",
+                        title: "Un agente puede editar este proyecto. Pulsa para apagarlo.",
+                        onclick: move |_| agent_open.set(true),
+                        "● Modo agente"
+                    }
+                }
                 button {
                     class: "tool",
                     title: "Atajos de teclado",

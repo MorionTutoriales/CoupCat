@@ -70,6 +70,7 @@ trabajar a la vez sin pisarse:
 | `ui/stage.rs` | Reproductor: vista previa, proporción del lienzo, tiempo, reproducir, bucle, pantalla completa y barra de búsqueda |
 | `ui/settings.rs` | Ajustes del proyecto: proporción, resolución, tamaño personalizado y fotogramas por segundo |
 | `ui/export_dialog.rs` | Diálogo de exportación: resolución, fotogramas, calidad y tamaño aproximado |
+| `ui/agent.rs` | Modo agente (MCP): interruptor, carpeta permitida y datos de conexión |
 | `ui/inspector/mod.rs` | Panel derecho: el inspector con pestañas según el tipo de clip (vídeo: Vídeo · Audio · Velocidad · Animación · Ajustes; imagen: Vídeo · Animación · Ajustes; audio: Audio · Velocidad; título: Texto · Animación) |
 | `ui/inspector/props.rs` | Pestañas de transformar, velocidad, animación (entrada/salida/combinada con fotogramas clave) y ajustes de color (`concat.adjust`) |
 | `ui/inspector/curve.rs` | Curvas de velocidad: preajustes y gráfica con puntos que se arrastran (de 0,1× a 10×) |
@@ -106,6 +107,16 @@ incluidas son de Noto Emoji (ver `THIRD_PARTY_NOTICES.md`).
 Las demás piezas (`editor.rs`, `monitor.rs`, `effects.rs`, `text.rs`, `captions.rs`,
 `cutout.rs`, `export.rs`, `project_file.rs`…) son la lógica que la interfaz usa. Una región es
 una función normal que recibe `&Ctx` y devuelve el `rsx!` de esa zona.
+
+## Modo agente (MCP)
+
+Un agente como Claude Code o Codex puede editar el proyecto abierto.
+
+1. En CoupCat: **Menú → Conectar un agente (MCP)…**, elige la carpeta de la que podrá importar archivos y activa el modo.
+2. Pulsa **Copiar comando** (Claude Code) o **Copiar para config.toml** (Codex) y pégalo en tu agente.
+3. Pídele, por ejemplo: «mira el proyecto, corta el primer clip en el segundo 5 y pon un título al inicio».
+
+El servidor solo escucha en `127.0.0.1:47800`, pide una clave, está apagado al arrancar y cada cambio se deshace con Ctrl+Z. Quien tenga la clave puede editar el proyecto mientras el modo esté activo. También puede ver fotogramas del lienzo y transcribir lo que se dice en un clip (con el modelo de voz `ggml-base.bin` junto al ejecutable). Los fotogramas y textos que pida se envían al servicio de tu agente. Además puede detectar silencios y cortarlos, quitar muletillas a partir de la transcripción (tiempos aproximados; el modelo a veces no escribe los «eh»), pasar el proyecto a vertical y exportar un MP4 nuevo en la carpeta permitida, sin sobrescribir ([#67](https://github.com/MorionTutoriales/CoupCat/issues/67)).
 
 ## Compilar en Windows
 

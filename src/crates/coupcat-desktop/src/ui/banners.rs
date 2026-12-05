@@ -27,6 +27,7 @@ pub fn banners(c: &Ctx) -> Element {
     rsx! {
         {super::settings::dialog(c)}
         {super::export_dialog::dialog(c)}
+        {super::agent::dialog(c)}
 
         if shortcuts_open() {
             div { class: "modal-back", onclick: move |_| shortcuts_open.set(false),
