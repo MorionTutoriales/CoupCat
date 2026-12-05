@@ -20,6 +20,7 @@ mod fx_cards;
 mod mcp;
 mod mcp_tools;
 mod monitor;
+mod os_clipboard;
 mod peaks;
 /// The engine's mixing playback, used for the preview's sound. Only this module
 /// of `concat-host` is needed, so it is compiled here rather than pulling in the

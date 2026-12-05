@@ -28,6 +28,8 @@ pub struct Agent {
     pub live: Signal<Option<Rc<Live>>>,
     pub folder: Signal<PathBuf>,
     pub error: Signal<Option<String>>,
+    /// What the last copy button did: `(ok, message)`.
+    pub notice: Signal<Option<(bool, String)>>,
 }
 
 pub fn use_agent() -> Agent {
@@ -41,6 +43,7 @@ pub fn use_agent() -> Agent {
                 .unwrap_or_else(default_folder)
         }),
         error: use_signal(|| None),
+        notice: use_signal(|| None),
     }
 }
 
@@ -211,10 +214,13 @@ pub fn use_bridge(c: &Ctx) {
     });
 }
 
-fn copy(text: &str) {
-    if let Ok(quoted) = serde_json::to_string(text) {
-        let _ = dioxus::document::eval(&format!("navigator.clipboard.writeText({quoted})"));
-    }
+/// Copy, and say what happened.
+fn copy(agent: Agent, what: &str, text: &str) {
+    let mut notice = agent.notice;
+    notice.set(Some(match crate::os_clipboard::set_text(text) {
+        Ok(()) => (true, format!("✓ Copiado: {what}.")),
+        Err(e) => (false, format!("No se pudo copiar: {e}")),
+    }));
 }
 
 pub fn dialog(c: &Ctx) -> Element {
@@ -283,7 +289,7 @@ pub fn dialog(c: &Ctx) -> Element {
                         span { "Claude Code" }
                         button {
                             id: "agent-copy-claude", class: "tool",
-                            onclick: move |_| copy(&claude),
+                            onclick: move |_| copy(agent, "comando para Claude Code", &claude),
                             "Copiar comando"
                         }
                     }
@@ -291,15 +297,26 @@ pub fn dialog(c: &Ctx) -> Element {
                         span { "Codex" }
                         button {
                             class: "tool",
-                            onclick: move |_| copy(&codex),
+                            onclick: move |_| copy(agent, "configuración para Codex", &codex),
                             "Copiar para config.toml"
                         }
+                    }
+                    if let Some((ok, message)) = (agent.notice)() {
+                        div { id: "agent-notice", class: if ok { "modal-text" } else { "modal-text rec-error" }, "{message}" }
                     }
                     p { class: "modal-text", "Servidor: {url}. Lo copiado incluye la clave: no lo compartas." }
                 }
                 div { class: "modal-btns",
                     button { class: "tool", onclick: move |_| renew_key(agent), "Cambiar la clave" }
-                    button { class: "tool", onclick: move |_| open.set(false), "Cerrar" }
+                    button {
+                        class: "tool",
+                        onclick: move |_| {
+                            let mut notice = agent.notice;
+                            notice.set(None);
+                            open.set(false);
+                        },
+                        "Cerrar"
+                    }
                 }
             }
         }
