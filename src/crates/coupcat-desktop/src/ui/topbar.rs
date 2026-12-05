@@ -8,18 +8,13 @@ use dioxus::prelude::*;
 use super::Ctx;
 use super::files::Pending;
 use super::recorder;
-use crate::{export, project_file};
+use crate::project_file;
 
 pub fn topbar(c: &Ctx) -> Element {
     let project = c.project.clone();
     let files = c.files.clone();
-    let mut error = c.error;
     let timeline = c.timeline;
-    let mut export_handle = c.export_handle;
-    let mut exporting = c.exporting;
-    let mut export_stage = c.export_stage;
-    let mut export_pct = c.export_pct;
-    let mut export_msg = c.export_msg;
+    let exporting = c.exporting;
     let project_path = c.project_path;
     let mut menu_open = c.menu_open;
     let mut shortcuts_open = c.shortcuts_open;
@@ -28,35 +23,8 @@ pub fn topbar(c: &Ctx) -> Element {
     let ctx = c.clone();
 
     let on_export = {
-        let project = project.clone();
-        move |_| {
-            if exporting() {
-                return;
-            }
-            let project = project.clone();
-            spawn(async move {
-                let Some(file) = rfd::AsyncFileDialog::new()
-                    .add_filter("Vídeo MP4", &["mp4"])
-                    .set_title("Exportar vídeo")
-                    .set_file_name("coupcat-export.mp4")
-                    .save_file()
-                    .await
-                else {
-                    return;
-                };
-                let output = file.path().to_string_lossy().into_owned();
-                match export::build_request(&project.borrow(), output) {
-                    Ok(request) => {
-                        export_msg.set(None);
-                        exporting.set(true);
-                        export_stage.set("preparando".to_string());
-                        export_pct.set(0.0);
-                        export_handle.set(Some(export::start(request)));
-                    }
-                    Err(e) => error.set(Some(e)),
-                }
-            });
-        }
+        let c = c.clone();
+        move |_| super::export_dialog::open(&c)
     };
 
     let has_clip = timeline().clip_count > 0;
@@ -149,6 +117,17 @@ pub fn topbar(c: &Ctx) -> Element {
                                 recorder::open_dialog(&ctx);
                             },
                             span { "● Grabar pantalla…" }
+                        }
+                        button {
+                            id: "btn-project-settings", class: "menu-item",
+                            onclick: {
+                                let c = c.clone();
+                                move |_| {
+                                    menu_open.set(false);
+                                    super::settings::open(&c);
+                                }
+                            },
+                            span { "Ajustes del proyecto…" }
                         }
                         div { class: "menu-sep", "Proyectos recientes" }
                         if recent_list.is_empty() {

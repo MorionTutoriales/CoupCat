@@ -54,6 +54,8 @@ pub struct Files {
     pub renaming: Signal<Option<String>>,
     /// Local time of the last save or autosave (see `util::now_hms`).
     pub saved_at: Signal<Option<String>>,
+    /// The project settings dialog, offered when a project is started.
+    pub settings: Signal<Option<super::settings::Draft>>,
 }
 
 impl Files {
@@ -167,6 +169,9 @@ impl Files {
         self.mark_saved();
         project_file::clear_recovery();
         self.say(true, "Proyecto nuevo.".to_string());
+        // Choose the canvas before anything is placed on it.
+        let mut settings = self.settings;
+        settings.set(Some(super::settings::Draft::of(&self.project.borrow(), true)));
     }
 
     pub fn open_path(&self, path: PathBuf) {

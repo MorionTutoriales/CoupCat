@@ -116,6 +116,8 @@ pub struct Ctx {
     pub export_stage: Signal<String>,
     pub export_pct: Signal<f64>,
     pub export_msg: Signal<Option<String>>,
+    /// The export dialog, while it is open.
+    pub export_options: Signal<Option<crate::export::Options>>,
 
     // ---- Project file
     pub project_path: Signal<Option<PathBuf>>,
@@ -134,4 +136,6 @@ pub struct Ctx {
 
     // ---- Dialogs
     pub shortcuts_open: Signal<bool>,
+    /// The project settings dialog, while it is open.
+    pub settings: Signal<Option<super::settings::Draft>>,
 }

@@ -5,11 +5,13 @@
 
 pub mod banners;
 pub mod ctx;
+pub mod export_dialog;
 pub mod files;
 pub mod inspector;
 pub mod recorder;
 pub mod resources;
 pub mod selection;
+pub mod settings;
 pub mod place;
 pub mod shortcuts;
 pub mod stage;

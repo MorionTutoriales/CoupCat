@@ -98,6 +98,16 @@ pub fn stage_panel(c: &Ctx) -> Element {
                         option { value: "custom", "{cw}×{ch}" }
                     }
                 }
+                button {
+                    id: "btn-settings",
+                    class: "tool ratio-gear",
+                    title: "Ajustes del proyecto: tamaño y fotogramas por segundo",
+                    onclick: {
+                        let c = c.clone();
+                        move |_| super::settings::open(&c)
+                    },
+                    "⚙ {cw}×{ch}"
+                }
             }
             div {
                 class: if movable { "stage-view movable" } else { "stage-view" },

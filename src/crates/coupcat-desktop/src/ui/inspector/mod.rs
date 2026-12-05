@@ -90,6 +90,20 @@ impl InspTab {
     }
 }
 
+/// Fit or fill the canvas with every selected clip.
+fn frame_selection(c: &Ctx, framing: editor::Framing) {
+    let ids = super::selection::current(c);
+    let changed = editor::frame_clips(
+        &mut c.project.borrow_mut(),
+        &ids,
+        framing,
+        &c.locked_tracks.peek(),
+    );
+    if changed {
+        super::selection::refresh(c);
+    }
+}
+
 pub fn inspector_panel(c: &Ctx) -> Element {
     let project = c.project.clone();
     let monitor = c.monitor.clone();
@@ -230,6 +244,29 @@ pub fn inspector_panel(c: &Ctx) -> Element {
                                 "{t.label()}"
                             }
                         }
+                    }
+                }
+            }
+            if selected_has_media {
+                div { class: "fit-row",
+                    span { "Encaje en el lienzo" }
+                    button {
+                        id: "btn-fit", class: "tool",
+                        title: "Se ve la imagen entera; puede dejar bandas",
+                        onclick: {
+                            let c = c.clone();
+                            move |_| frame_selection(&c, editor::Framing::Fit)
+                        },
+                        "Ajustar"
+                    }
+                    button {
+                        id: "btn-fill", class: "tool",
+                        title: "Cubre todo el lienzo; puede recortar bordes",
+                        onclick: {
+                            let c = c.clone();
+                            move |_| frame_selection(&c, editor::Framing::Fill)
+                        },
+                        "Rellenar"
                     }
                 }
             }
