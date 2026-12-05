@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use concat_export::{ExportRequest, Reporter};
+use concat_media::encode::RateMode;
 use concat_project::Editor;
 
 /// Live progress of a running (or finished) export.
@@ -45,29 +46,102 @@ impl Handle {
     }
 }
 
+/// The sound's bitrate, which the engine fixes; part of the size estimate.
+const AUDIO_KBPS: f64 = 192.0;
+
+/// How many bits the picture may spend.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Quality {
+    Low,
+    Medium,
+    High,
+    /// A bitrate in Mbps typed by the person.
+    Custom(u32),
+}
+
+impl Quality {
+    /// The average video bitrate, in kbps, for a frame and a rate.
+    pub fn kbps(self, width: u32, height: u32, fps: f64) -> u32 {
+        // Bits per pixel at 30 fps.
+        let bits = match self {
+            Quality::Low => 0.05,
+            Quality::Medium => 0.10,
+            Quality::High => 0.18,
+            Quality::Custom(mbps) => return mbps.clamp(1, 200) * 1000,
+        };
+        // Twice the frames do not cost twice the bits: they resemble each other.
+        let rate = 30.0 * (fps / 30.0).powf(0.75);
+        ((width as f64 * height as f64 * rate * bits / 1000.0).round() as u32).max(500)
+    }
+}
+
+/// What the person chose in the export dialog.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Options {
+    /// The short side of the exported frame; the shape is the project's.
+    pub short: u32,
+    pub rate: (i64, i64),
+    pub quality: Quality,
+}
+
+impl Options {
+    /// The project's own size and rate, at medium quality.
+    pub fn of(editor: &Editor) -> Options {
+        let v = editor.project().active().video;
+        Options {
+            short: v.width.min(v.height),
+            rate: (v.rate_num, v.rate_den),
+            quality: Quality::Medium,
+        }
+    }
+
+    pub fn fps(&self) -> f64 {
+        self.rate.0 as f64 / self.rate.1.max(1) as f64
+    }
+
+    /// The exported frame: the project's shape at the chosen resolution.
+    pub fn size(&self, editor: &Editor) -> (u32, u32) {
+        let v = editor.project().active().video;
+        let scale = self.short as f64 / v.width.min(v.height).max(1) as f64;
+        let side = |s: u32| ((s as f64 * scale / 2.0).round() as u32).max(1) * 2;
+        (side(v.width), side(v.height))
+    }
+
+    /// About how many bytes `seconds` of video will take.
+    pub fn estimate(&self, editor: &Editor, seconds: f64) -> u64 {
+        let (w, h) = self.size(editor);
+        let kbps = self.quality.kbps(w, h, self.fps()) as f64 + AUDIO_KBPS;
+        (kbps * 1000.0 / 8.0 * seconds.max(0.0)) as u64
+    }
+}
+
 /// Build an [`ExportRequest`] for the editor's active timeline, writing to
-/// `output`. Uses the timeline's own frame size, rate and canvas, H.264 at a
-/// sensible default quality.
-pub fn build_request(editor: &Editor, output: String) -> Result<ExportRequest, String> {
+/// `output`: H.264 with the chosen size, rate and bitrate.
+pub fn build_request(
+    editor: &Editor,
+    output: String,
+    options: Options,
+) -> Result<ExportRequest, String> {
     let project = editor.project();
     let timeline = project.active();
     let v = timeline.video;
-    let clips = crate::text::clips(editor, v.width, v.height);
+    let (width, height) = options.size(editor);
+    let clips = crate::text::clips(editor, width, height);
     if clips.is_empty() {
         return Err("No hay nada en el timeline para exportar.".to_string());
     }
     Ok(ExportRequest {
         output,
-        width: v.width,
-        height: v.height,
-        rate_num: v.rate_num,
-        rate_den: v.rate_den,
+        width,
+        height,
+        rate_num: options.rate.0,
+        rate_den: options.rate.1,
         crf: 23,
         preset: "medium".to_string(),
         codec: Default::default(), // H.264
         ten_bit: false,
-        rate_mode: Default::default(), // VBR
-        bitrate_kbps: 0,
+        rate_mode: RateMode::Average,
+        bitrate_kbps: options.quality.kbps(width, height, options.fps()),
         color_range: Default::default(),
         color_space: v.color_space,
         hdr: false,
@@ -108,4 +182,24 @@ pub fn start(request: ExportRequest) -> Handle {
     });
 
     Handle { shared, cancel }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_export_keeps_the_shape_and_estimates_the_size() {
+        let mut ed = Editor::new();
+        assert!(crate::editor::set_video(&mut ed, 1080, 1920, (30, 1)));
+        let mut o = Options::of(&ed);
+        assert_eq!(o.size(&ed), (1080, 1920));
+        o.short = 480;
+        assert_eq!(o.size(&ed), (480, 854));
+        o.short = 1080;
+        o.quality = Quality::Custom(8);
+        assert_eq!(o.estimate(&ed, 10.0), (8192 * 1000 / 8) * 10);
+        assert!(Quality::High.kbps(1920, 1080, 30.0) > Quality::Low.kbps(1920, 1080, 30.0));
+        assert!(Quality::Medium.kbps(1920, 1080, 60.0) < 2 * Quality::Medium.kbps(1920, 1080, 30.0));
+    }
 }

@@ -483,6 +483,7 @@
         position: absolute; inset: 0; display: flex; align-items: center;
         justify-content: center; font-size: 12px; color: var(--text);
     }
+    .export-cancel { position: absolute; right: 8px; top: 2px; height: 22px; font-size: 11px; }
     .export-done {
         display: flex; align-items: center; gap: 10px; padding: 8px 16px;
         font-size: 13px; border-bottom: 1px solid var(--line);

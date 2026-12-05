@@ -5,6 +5,7 @@
 
 pub mod banners;
 pub mod ctx;
+pub mod export_dialog;
 pub mod files;
 pub mod inspector;
 pub mod recorder;

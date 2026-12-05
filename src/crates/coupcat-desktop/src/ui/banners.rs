@@ -14,6 +14,7 @@ pub fn banners(c: &Ctx) -> Element {
     let files = c.files.clone();
     let error = c.error;
     let exporting = c.exporting;
+    let export_handle = c.export_handle;
     let export_stage = c.export_stage;
     let export_pct = c.export_pct;
     let mut export_msg = c.export_msg;
@@ -25,6 +26,7 @@ pub fn banners(c: &Ctx) -> Element {
 
     rsx! {
         {super::settings::dialog(c)}
+        {super::export_dialog::dialog(c)}
 
         if shortcuts_open() {
             div { class: "modal-back", onclick: move |_| shortcuts_open.set(false),
@@ -111,6 +113,15 @@ pub fn banners(c: &Ctx) -> Element {
             div { class: "export-bar",
                 div { class: "export-fill", style: "width: {export_pct()}%;" }
                 span { class: "export-label", "Exportando… {export_stage()} · {export_pct():.0}%" }
+                button {
+                    id: "btn-export-cancel", class: "tool export-cancel",
+                    onclick: move |_| {
+                        if let Some(handle) = export_handle() {
+                            handle.cancel();
+                        }
+                    },
+                    "Cancelar"
+                }
             }
         }
 
