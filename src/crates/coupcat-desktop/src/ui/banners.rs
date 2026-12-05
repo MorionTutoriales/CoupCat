@@ -24,6 +24,8 @@ pub fn banners(c: &Ctx) -> Element {
     let dirty = c.dirty;
 
     rsx! {
+        {super::settings::dialog(c)}
+
         if shortcuts_open() {
             div { class: "modal-back", onclick: move |_| shortcuts_open.set(false),
                 div { class: "modal kbd-modal", onclick: move |e: MouseEvent| e.stop_propagation(),

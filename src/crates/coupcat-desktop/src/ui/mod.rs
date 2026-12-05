@@ -10,6 +10,7 @@ pub mod inspector;
 pub mod recorder;
 pub mod resources;
 pub mod selection;
+pub mod settings;
 pub mod place;
 pub mod shortcuts;
 pub mod stage;

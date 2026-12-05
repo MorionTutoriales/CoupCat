@@ -376,6 +376,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     // Local time of the last save or autosave, shown in the top bar.
     let saved_at = use_signal(|| None::<String>);
     let shortcuts_open = use_signal(|| false);
+    let settings = use_signal(|| None::<crate::ui::settings::Draft>);
     let rec = use_recorder();
     // True when the edit differs from the saved one. Recomputed only when the
     // timeline changes (not on every playback tick).
@@ -403,6 +404,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         track_names,
         renaming,
         saved_at,
+        settings,
     };
     // Autosave: while there are unsaved changes, keep a recovery copy; when
     // everything is saved, drop it. Paused while an old copy is on offer, so
@@ -494,6 +496,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         dirty,
         saved_at,
         shortcuts_open,
+        settings,
         res_tab,
         insp_tab,
         pps,

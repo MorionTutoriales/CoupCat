@@ -134,4 +134,6 @@ pub struct Ctx {
 
     // ---- Dialogs
     pub shortcuts_open: Signal<bool>,
+    /// The project settings dialog, while it is open.
+    pub settings: Signal<Option<super::settings::Draft>>,
 }

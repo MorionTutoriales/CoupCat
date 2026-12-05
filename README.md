@@ -68,6 +68,7 @@ trabajar a la vez sin pisarse:
 | `ui/banners.rs` | Avisos bajo la barra y diálogos: recuperación, mensajes de archivo, cambios sin guardar, atajos, errores, progreso |
 | `ui/resources.rs` | Panel de recursos (izquierda): pestañas Importar, Audio, Texto, Efectos, Transiciones y Subtítulos, con categorías, buscador y tarjetas |
 | `ui/stage.rs` | Reproductor: vista previa, proporción del lienzo, tiempo, reproducir, bucle, pantalla completa y barra de búsqueda |
+| `ui/settings.rs` | Ajustes del proyecto: proporción, resolución, tamaño personalizado y fotogramas por segundo |
 | `ui/inspector/mod.rs` | Panel derecho: el inspector con pestañas según el tipo de clip (vídeo: Vídeo · Audio · Velocidad · Animación · Ajustes; imagen: Vídeo · Animación · Ajustes; audio: Audio · Velocidad; título: Texto · Animación) |
 | `ui/inspector/props.rs` | Pestañas de transformar, velocidad, animación (entrada/salida/combinada con fotogramas clave) y ajustes de color (`concat.adjust`) |
 | `ui/inspector/curve.rs` | Curvas de velocidad: preajustes y gráfica con puntos que se arrastran (de 0,1× a 10×) |

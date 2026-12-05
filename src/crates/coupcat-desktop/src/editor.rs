@@ -1406,6 +1406,8 @@ mod inspector_tests {
 // Canvas ratio
 // ---------------------------------------------------------------------------
 
+pub use concat_project::model::Framing;
+
 /// The canvas shapes the player offers: `(id, label, width, height)`, all
 /// 1080 on the short side.
 pub const RATIOS: &[(&str, &str, u32, u32)] = &[
@@ -1431,20 +1433,88 @@ pub fn ratio_id(w: u32, h: u32) -> &'static str {
         .unwrap_or("custom")
 }
 
-/// Give the active timeline another canvas shape, keeping its frame rate.
-pub fn set_ratio(editor: &mut Editor, id: &str) -> bool {
-    let Some(&(_, _, width, height)) = RATIOS.iter().find(|(rid, ..)| *rid == id) else {
-        return false;
-    };
+/// The resolutions offered, as the length of the frame's short side.
+pub const RESOLUTIONS: &[u32] = &[480, 720, 1080, 1440, 2160];
+
+/// The frame rates offered.
+pub const FRAME_RATES: &[u32] = &[24, 25, 30, 50, 60];
+
+/// The smallest and largest side a custom frame may have.
+pub const SIDE_RANGE: (u32, u32) = (128, 7680);
+
+/// The frame of shape `ratio` whose short side is `short`, in even numbers
+/// (the encoder refuses odd ones). None for an unknown shape.
+pub fn frame_size(ratio: &str, short: u32) -> Option<(u32, u32)> {
+    let &(_, _, w, h) = RATIOS.iter().find(|(id, ..)| *id == ratio)?;
+    let side = |v: u32| ((v as f64 * short as f64 / 1080.0 / 2.0).round() as u32) * 2;
+    Some((side(w), side(h)))
+}
+
+/// A typed side, made even and kept within [`SIDE_RANGE`].
+pub fn tidy_side(side: u32) -> u32 {
+    side.clamp(SIDE_RANGE.0, SIDE_RANGE.1) & !1
+}
+
+/// Give the active timeline another frame size and rate (one undo step).
+pub fn set_video(editor: &mut Editor, width: u32, height: u32, rate: (i64, i64)) -> bool {
     let timeline_id = editor.project().active().id.clone();
     let mut video = editor.project().active().video;
-    if (video.width, video.height) == (width, height) {
+    let (width, height) = (tidy_side(width), tidy_side(height));
+    if (video.width, video.height, video.rate_num, video.rate_den)
+        == (width, height, rate.0, rate.1)
+    {
         return false;
     }
     video.width = width;
     video.height = height;
+    video.rate_num = rate.0;
+    video.rate_den = rate.1;
     editor
         .apply(Command::SetTimelineVideo { timeline_id, video })
         .map(|o| o.applied)
         .unwrap_or(false)
+}
+
+/// Fit the whole picture of each clip inside the canvas, or cover the canvas
+/// with it. Clips on locked lanes and clips without a picture are left alone.
+/// One undo step for all of them.
+pub fn frame_clips(
+    editor: &mut Editor,
+    ids: &[String],
+    framing: Framing,
+    locked: &std::collections::HashSet<String>,
+) -> bool {
+    let free: Vec<String> = ids
+        .iter()
+        .filter(|id| {
+            let timeline = editor.project().active();
+            timeline
+                .clip(id)
+                .is_some_and(|c| !locked.contains(&c.track_id))
+        })
+        .cloned()
+        .collect();
+    let mut changed = false;
+    for clip_id in free {
+        let command = Command::FrameClip {
+            clip_id,
+            framing,
+            at: 0.0,
+        };
+        changed |= editor
+            .apply_within(Some("framing"), command)
+            .is_ok_and(|o| o.applied);
+    }
+    editor.end_gesture();
+    changed
+}
+
+/// Give the active timeline another canvas shape, keeping its resolution and
+/// frame rate.
+pub fn set_ratio(editor: &mut Editor, id: &str) -> bool {
+    let v = editor.project().active().video;
+    let Some((width, height)) = frame_size(id, v.width.min(v.height)) else {
+        return false;
+    };
+    set_video(editor, width, height, (v.rate_num, v.rate_den))
 }

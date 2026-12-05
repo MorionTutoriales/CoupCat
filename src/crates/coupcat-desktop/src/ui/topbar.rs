@@ -150,6 +150,17 @@ pub fn topbar(c: &Ctx) -> Element {
                             },
                             span { "● Grabar pantalla…" }
                         }
+                        button {
+                            id: "btn-project-settings", class: "menu-item",
+                            onclick: {
+                                let c = c.clone();
+                                move |_| {
+                                    menu_open.set(false);
+                                    super::settings::open(&c);
+                                }
+                            },
+                            span { "Ajustes del proyecto…" }
+                        }
                         div { class: "menu-sep", "Proyectos recientes" }
                         if recent_list.is_empty() {
                             div { class: "menu-empty", "Aún no hay proyectos recientes." }
