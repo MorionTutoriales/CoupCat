@@ -116,7 +116,7 @@ Un agente como Claude Code o Codex puede editar el proyecto abierto.
 2. Pulsa **Copiar comando** (Claude Code) o **Copiar para config.toml** (Codex) y pégalo en tu agente.
 3. Pídele, por ejemplo: «mira el proyecto, corta el primer clip en el segundo 5 y pon un título al inicio».
 
-El servidor solo escucha en `127.0.0.1:47800`, pide una clave, está apagado al arrancar y cada cambio se deshace con Ctrl+Z. Quien tenga la clave puede editar el proyecto mientras el modo esté activo. Todavía no puede ver fotogramas, leer la transcripción ni exportar ([#67](https://github.com/MorionTutoriales/CoupCat/issues/67)).
+El servidor solo escucha en `127.0.0.1:47800`, pide una clave, está apagado al arrancar y cada cambio se deshace con Ctrl+Z. Quien tenga la clave puede editar el proyecto mientras el modo esté activo. También puede ver fotogramas del lienzo y transcribir lo que se dice en un clip (con el modelo de voz `ggml-base.bin` junto al ejecutable). Los fotogramas y textos que pida se envían al servicio de tu agente. Todavía no puede exportar ([#67](https://github.com/MorionTutoriales/CoupCat/issues/67)).
 
 ## Compilar en Windows
 

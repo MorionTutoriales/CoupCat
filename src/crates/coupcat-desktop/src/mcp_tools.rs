@@ -6,10 +6,14 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
 use concat_project::{Command, Editor};
 use serde_json::{Value, json};
 
-use crate::{editor, stickers, text};
+use crate::{captions, editor, monitor, stickers, text};
 
 /// The files an agent may import, by extension.
 const MEDIA: &[&str] = &[
@@ -85,6 +89,18 @@ pub fn list() -> Vec<Value> {
             "Add a title above the picture.",
             json!({ "content": string("The words."), "start": number("Seconds."), "duration": number("Seconds, 3 by default.") }),
             &["content", "start"],
+        ),
+        tool(
+            "get_frame",
+            "See the picture of the canvas at a timeline time.",
+            json!({ "time": number("Timeline seconds."), "size": { "type": "integer", "description": "Longest side in pixels, 160 to 1280 (default 640)." } }),
+            &["time"],
+        ),
+        tool(
+            "transcribe",
+            "The words spoken in a clip, with timeline times. A long clip may answer status \"working\": call again for the result.",
+            json!({ "clip_id": string("A video or audio clip.") }),
+            &["clip_id"],
         ),
         tool("list_stickers", "The built-in stickers.", json!({}), &[]),
         tool(
@@ -252,6 +268,139 @@ fn done(applied: bool) -> Result<Value, String> {
     }
 }
 
+/// Work that is too slow for the interface's thread.
+pub type Task = Box<dyn FnOnce() -> Result<Value, String> + Send>;
+
+/// The slow tools: what needs the project is read here and the rest is done
+/// by the task. None for any other tool.
+pub fn slow(ed: &Editor, name: &str, args: &Value) -> Option<Result<Task, String>> {
+    match name {
+        "get_frame" => Some(frame(ed, args)),
+        "transcribe" => Some(transcribe(ed, args)),
+        _ => None,
+    }
+}
+
+/// The frame of `(w, h)` whose longest side is at most `side`, in even numbers.
+fn within(w: u32, h: u32, side: u32) -> (u32, u32) {
+    let scale = (side as f64 / w.max(h).max(1) as f64).min(1.0);
+    let even = |v: u32| ((v as f64 * scale / 2.0).round() as u32).max(1) * 2;
+    (even(w), even(h))
+}
+
+fn frame(ed: &Editor, args: &Value) -> Result<Task, String> {
+    let time = needed(args, "time")?;
+    let side = args["size"].as_u64().unwrap_or(640).clamp(160, 1280) as u32;
+    let length = editor::view(ed).duration;
+    if time >= length {
+        return Err(format!("El vídeo dura {length:.2} segundos."));
+    }
+    let v = ed.project().active().video;
+    let (width, height) = within(v.width, v.height, side);
+    let request = concat_export::PreviewFrameRequest {
+        time,
+        width,
+        height,
+        rate_num: v.rate_num,
+        rate_den: v.rate_den,
+        clips: text::clips(ed, width, height),
+        color_space: v.color_space,
+        canvas: v.canvas,
+    };
+    Ok(Box::new(move || {
+        let pool = concat_media::ReaderPool::new(64 << 20, 4);
+        let rgba = concat_export::preview_frame(&pool, &request)?;
+        let jpeg = monitor::jpeg_of(width, height, rgba)?;
+        Ok(json!({
+            "_jpeg": base64::engine::general_purpose::STANDARD.encode(jpeg),
+            "time": time,
+            "width": width,
+            "height": height,
+        }))
+    }))
+}
+
+/// Transcriptions by what was heard, so that asking again does not redo one.
+static HEARD: LazyLock<Mutex<HashMap<String, captions::Job>>> = LazyLock::new(Default::default);
+
+/// How long a call waits before saying that it is still working.
+const PATIENCE: Duration = Duration::from_secs(45);
+
+/// Where a caption heard in the source lands on the timeline.
+fn on_timeline(start: f64, duration: f64, speed: f64, from: f64, to: f64) -> (f64, f64) {
+    let place = |t: f64| start + (t / speed).clamp(0.0, duration);
+    (place(from), place(to))
+}
+
+fn transcribe(ed: &Editor, args: &Value) -> Result<Task, String> {
+    let id = text_arg(args, "clip_id")?;
+    let clip = ed
+        .project()
+        .active()
+        .clip(id)
+        .ok_or_else(|| format!("No existe el clip «{id}»."))?;
+    if clip.speed_curve.is_some() {
+        return Err("Todavía no se puede transcribir un clip con curva de velocidad.".to_string());
+    }
+    let path = editor::media_path(ed, id).ok_or_else(|| "Ese clip no tiene sonido.".to_string())?;
+    let (start, duration, speed, source) = (
+        clip.start,
+        clip.duration,
+        clip.speed.max(0.0625),
+        clip.source_start,
+    );
+    if !captions::model_ready() {
+        return Err("Falta el modelo de voz (ggml-base.bin) junto al ejecutable.".to_string());
+    }
+    let key = format!("{path}|{source:.3}|{:.3}", duration * speed);
+    Ok(Box::new(move || {
+        let job = {
+            let mut heard = HEARD.lock().map_err(|e| e.to_string())?;
+            match heard.get(&key) {
+                Some(job) => job.clone(),
+                None => {
+                    let busy = heard
+                        .values()
+                        .any(|j| j.shared.lock().is_ok_and(|p| p.active));
+                    if busy {
+                        return Err("Hay otra transcripción en marcha; espera.".to_string());
+                    }
+                    let job = captions::start(path, source, duration * speed, 0.0);
+                    heard.insert(key.clone(), job.clone());
+                    job
+                }
+            }
+        };
+        let asked = Instant::now();
+        loop {
+            let progress = job.shared.lock().map_err(|e| e.to_string())?.clone();
+            match progress.result {
+                Some(Ok(found)) => {
+                    let segments: Vec<Value> = found
+                        .iter()
+                        .map(|c| {
+                            let (from, to) = on_timeline(start, duration, speed, c.start, c.end);
+                            json!({ "start": from, "end": to, "text": c.text })
+                        })
+                        .collect();
+                    return Ok(json!({ "status": "done", "segments": segments }));
+                }
+                Some(Err(why)) => {
+                    // Forgotten, so that it can be tried again.
+                    if let Ok(mut heard) = HEARD.lock() {
+                        heard.remove(&key);
+                    }
+                    return Err(why);
+                }
+                None if asked.elapsed() > PATIENCE => {
+                    return Ok(json!({ "status": "working" }));
+                }
+                None => std::thread::sleep(Duration::from_millis(200)),
+            }
+        }
+    }))
+}
+
 /// Run one tool against the project.
 pub fn call(ed: &mut Editor, scope: &Scope, name: &str, args: &Value) -> Result<Value, String> {
     // Nothing an agent does folds into the person's last gesture.
@@ -308,7 +457,9 @@ pub fn call(ed: &mut Editor, scope: &Scope, name: &str, args: &Value) -> Result<
             });
             let id = editor::add_clip_on(ed, media_id, &track, start)
                 .ok_or_else(|| "No se pudo añadir el clip.".to_string())?;
-            Ok(json!({ "clip_id": id }))
+            // A taken place moves the clip to the nearest free gap: say where.
+            let start = ed.project().active().clip(&id).map(|c| c.start);
+            Ok(json!({ "clip_id": id, "start": start }))
         }
         "split_clip" => {
             let id = text_arg(args, "clip_id")?;
@@ -458,6 +609,18 @@ mod tests {
         run(&mut ed, &none, "undo", json!({})).unwrap();
         run(&mut ed, &none, "undo", json!({})).unwrap();
         assert!(ed.project().active().clips.is_empty(), "adding a title is one step");
+    }
+
+    #[test]
+    fn frames_keep_their_shape_and_words_their_place() {
+        assert_eq!(within(1920, 1080, 640), (640, 360));
+        assert_eq!(within(1080, 1920, 640), (360, 640));
+        assert_eq!(within(320, 240, 640), (320, 240));
+        // A clip at 10 s, 4 s long, playing twice as fast.
+        assert_eq!(on_timeline(10.0, 4.0, 2.0, 2.0, 20.0), (11.0, 14.0));
+        let ed = Editor::new();
+        assert!(slow(&ed, "get_frame", &json!({ "time": 0 })).unwrap().is_err());
+        assert!(slow(&ed, "undo", &json!({})).is_none());
     }
 
     #[test]

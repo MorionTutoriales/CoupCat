@@ -387,6 +387,13 @@ fn set_error(shared: &Arc<Mutex<Shared>>, msg: String) {
     s.generation += 1;
 }
 
+/// A composed RGBA frame as a JPEG.
+pub fn jpeg_of(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>, String> {
+    let frame = Frame::from_rgba(width, height, rgba)
+        .ok_or_else(|| "El frame compuesto tiene un tamaño inesperado.".to_string())?;
+    concat_media::jpeg(&frame, 82).map_err(|e| e.to_string())
+}
+
 /// Fit `(w, h)` into `max_w` wide, preserving aspect, never upscaling; even
 /// dimensions keep the compositor happy.
 fn fit_width(w: u32, h: u32, max_w: u32) -> (u32, u32) {

@@ -212,6 +212,17 @@ fn failure(id: Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
+/// A tool's result as MCP content: a picture under `_jpeg` (base64) is sent as
+/// an image, and the rest as text.
+fn content(mut value: Value) -> Value {
+    let picture = value.as_object_mut().and_then(|o| o.remove("_jpeg"));
+    let words = json!({ "type": "text", "text": value.to_string() });
+    match picture {
+        Some(data) => json!([{ "type": "image", "mimeType": "image/jpeg", "data": data }, words]),
+        None => json!([words]),
+    }
+}
+
 /// Answer one JSON-RPC message. None for notifications and responses.
 fn answer(message: &Value, calls: &Sender<Call>) -> Option<Value> {
     let Some(object) = message.as_object() else {
@@ -253,11 +264,10 @@ fn answer(message: &Value, calls: &Sender<Call>) -> Option<Value> {
                     .unwrap_or_else(|_| Err("CoupCat no respondió.".to_string())),
                 Err(_) => Err("El modo agente está apagado.".to_string()),
             };
-            let (text, failed) = match outcome {
-                Ok(value) => (value.to_string(), false),
-                Err(why) => (why, true),
-            };
-            json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
+            match outcome {
+                Ok(value) => json!({ "content": content(value), "isError": false }),
+                Err(why) => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),
+            }
         }
         _ => return Some(failure(id, -32601, "Method not found")),
     };
@@ -308,6 +318,9 @@ mod tests {
         let reply = post(port, &good, call);
         assert!(reply.contains("nada que deshacer") && reply.contains(r#""isError":true"#));
         ui.join().unwrap();
+        let shown = content(json!({ "_jpeg": "AAAA", "time": 1 }));
+        assert_eq!(shown[0]["type"], "image");
+        assert_eq!(shown[1]["text"], r#"{"time":1}"#);
         drop(server);
     }
 }

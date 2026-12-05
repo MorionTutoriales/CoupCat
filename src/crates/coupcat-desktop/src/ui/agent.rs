@@ -113,6 +113,20 @@ fn renew_key(agent: Agent) {
 
 /// Run one call on the project and show what it changed.
 fn run(c: &Ctx, call: mcp::Call) {
+    let slow = mcp_tools::slow(&c.project.borrow(), &call.name, &call.args);
+    match slow {
+        Some(Ok(task)) => {
+            std::thread::spawn(move || {
+                let _ = call.reply.send(task());
+            });
+            return;
+        }
+        Some(Err(why)) => {
+            let _ = call.reply.send(Err(why));
+            return;
+        }
+        None => {}
+    }
     let scope = mcp_tools::Scope {
         locked: &c.locked_tracks.peek(),
         folder: &c.agent.folder.peek(),
