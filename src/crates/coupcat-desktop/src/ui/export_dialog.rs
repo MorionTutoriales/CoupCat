@@ -34,22 +34,27 @@ fn run(c: &Ctx) {
             return;
         };
         let output = file.path().to_string_lossy().into_owned();
-        let (mut error, mut export_msg, mut exporting) = (c.error, c.export_msg, c.exporting);
-        let (mut stage, mut pct, mut handle) = (c.export_stage, c.export_pct, c.export_handle);
-        if exporting() {
-            return;
-        }
-        match export::build_request(&c.project.borrow(), output, chosen) {
-            Ok(request) => {
-                export_msg.set(None);
-                exporting.set(true);
-                stage.set("preparando".to_string());
-                pct.set(0.0);
-                handle.set(Some(export::start(request)));
-            }
-            Err(e) => error.set(Some(e)),
+        if let Err(e) = begin(&c, output, chosen) {
+            let mut error = c.error;
+            error.set(Some(e));
         }
     });
+}
+
+/// Start rendering to `output`, with the progress bar. One at a time.
+pub fn begin(c: &Ctx, output: String, chosen: Options) -> Result<(), String> {
+    let (mut export_msg, mut exporting) = (c.export_msg, c.exporting);
+    let (mut stage, mut pct, mut handle) = (c.export_stage, c.export_pct, c.export_handle);
+    if exporting() {
+        return Err("Ya hay una exportación en marcha.".to_string());
+    }
+    let request = export::build_request(&c.project.borrow(), output, chosen)?;
+    export_msg.set(None);
+    exporting.set(true);
+    stage.set("preparando".to_string());
+    pct.set(0.0);
+    handle.set(Some(export::start(request)));
+    Ok(())
 }
 
 fn size_label(bytes: u64) -> String {

@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use serde_json::{Value, json};
 
 use super::Ctx;
-use crate::{editor, mcp, mcp_tools, project_file};
+use crate::{editor, export, mcp, mcp_tools, project_file};
 
 /// A running server and the calls it receives.
 pub struct Live {
@@ -112,7 +112,48 @@ fn renew_key(agent: Agent) {
 }
 
 /// Run one call on the project and show what it changed.
+/// The export tools, which drive the interface's own export.
+fn export_tool(c: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
+    if name == "export_status" {
+        return Ok(json!({
+            "running": *c.exporting.peek(),
+            "percent": c.export_pct.peek().round(),
+            "last_result": c.export_msg.peek().clone(),
+        }));
+    }
+    let file = args["name"].as_str().ok_or("Falta el texto «name».")?;
+    let path = mcp_tools::export_target(&c.agent.folder.peek(), file)?;
+    let mut options = export::Options::of(&c.project.borrow());
+    if let Some(r) = args["resolution"].as_u64() {
+        options.short = editor::RESOLUTIONS
+            .iter()
+            .copied()
+            .find(|v| u64::from(*v) == r)
+            .ok_or("Resolución no admitida.")?;
+    }
+    if let Some(f) = args["fps"].as_u64() {
+        let fps = editor::FRAME_RATES
+            .iter()
+            .find(|v| u64::from(**v) == f)
+            .ok_or("Fotogramas no admitidos.")?;
+        options.rate = (i64::from(*fps), 1);
+    }
+    options.quality = match args["quality"].as_str() {
+        Some("low") => export::Quality::Low,
+        Some("high") => export::Quality::High,
+        _ => export::Quality::Medium,
+    };
+    let output = path.to_string_lossy().into_owned();
+    super::export_dialog::begin(c, output.clone(), options)?;
+    Ok(json!({ "started": true, "path": output }))
+}
+
 fn run(c: &Ctx, call: mcp::Call) {
+    if call.name == "export" || call.name == "export_status" {
+        let result = export_tool(c, &call.name, &call.args);
+        let _ = call.reply.send(result);
+        return;
+    }
     let slow = mcp_tools::slow(&c.project.borrow(), &call.name, &call.args);
     match slow {
         Some(Ok(task)) => {
@@ -236,7 +277,7 @@ pub fn dialog(c: &Ctx) -> Element {
                         "Cambiar…"
                     }
                 }
-                p { class: "modal-text", "El agente solo puede importar archivos de esa carpeta." }
+                p { class: "modal-text", "El agente solo importa de esa carpeta y, si exporta, crea vídeos nuevos en ella; nunca sobrescribe." }
                 if on {
                     div { class: "rec-row",
                         span { "Claude Code" }

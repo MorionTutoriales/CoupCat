@@ -54,6 +54,17 @@ pub struct Job {
 /// Transcribe `[source_start, source_start+duration)` of `media_path` and place
 /// the captions from `clip_start` on the timeline.
 pub fn start(media_path: String, source_start: f64, duration: f64, clip_start: f64) -> Job {
+    start_with(media_path, source_start, duration, clip_start, false)
+}
+
+/// As [`start`]; with `words`, one caption for each word.
+pub fn start_with(
+    media_path: String,
+    source_start: f64,
+    duration: f64,
+    clip_start: f64,
+    words: bool,
+) -> Job {
     let shared = Arc::new(Mutex::new(Progress {
         active: true,
         stage: "extrayendo audio".to_string(),
@@ -61,7 +72,7 @@ pub fn start(media_path: String, source_start: f64, duration: f64, clip_start: f
     }));
     let bg = shared.clone();
     thread::spawn(move || {
-        let outcome = run(&media_path, source_start, duration, clip_start, &bg);
+        let outcome = run(&media_path, source_start, duration, clip_start, words, &bg);
         if let Ok(mut p) = bg.lock() {
             p.active = false;
             p.result = Some(outcome);
@@ -75,6 +86,7 @@ fn run(
     source_start: f64,
     duration: f64,
     clip_start: f64,
+    words: bool,
     shared: &Arc<Mutex<Progress>>,
 ) -> Result<Vec<Caption>, String> {
     let model = model_path();
@@ -107,6 +119,11 @@ fn run(
     params.set_print_progress(false);
     params.set_print_special(false);
     params.set_print_realtime(false);
+    if words {
+        params.set_token_timestamps(true);
+        params.set_max_len(1);
+        params.set_split_on_word(true);
+    }
     state
         .full(params, &pcm)
         .map_err(|e| format!("Transcripción: {e}"))?;
@@ -130,7 +147,7 @@ fn run(
             let t1 = seg.end_timestamp() as f64 / 100.0;
             captions.push(Caption {
                 start: clip_start + t0,
-                end: clip_start + t1.max(t0 + 0.3),
+                end: clip_start + t1.max(t0 + if words { 0.05 } else { 0.3 }),
                 text,
             });
         }

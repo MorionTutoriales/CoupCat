@@ -99,9 +99,34 @@ pub fn list() -> Vec<Value> {
         tool(
             "transcribe",
             "The words spoken in a clip, with timeline times. A long clip may answer status \"working\": call again for the result.",
-            json!({ "clip_id": string("A video or audio clip.") }),
+            json!({ "clip_id": string("A video or audio clip."), "words": { "type": "boolean", "description": "One segment per word, to find filler words. Word times are approximate." } }),
             &["clip_id"],
         ),
+        tool(
+            "detect_silences",
+            "The quiet stretches of a clip, in timeline times, ready for remove_ranges.",
+            json!({ "clip_id": string("A video or audio clip."), "threshold_db": number("Quieter than this is silence; -35 by default."), "min_seconds": number("Shortest silence reported; 0.6 by default.") }),
+            &["clip_id"],
+        ),
+        tool(
+            "remove_ranges",
+            "Cut stretches out of a clip and close the gaps (silences, filler words). One undo step. Timeline times change afterwards: call get_project again.",
+            json!({ "clip_id": string("The clip."), "ranges": { "type": "array", "items": { "type": "object", "properties": { "start": { "type": "number" }, "end": { "type": "number" } }, "required": ["start", "end"] } } }),
+            &["clip_id", "ranges"],
+        ),
+        tool(
+            "set_canvas",
+            "Change the project's shape, for example to 9:16 for a vertical version, and make the videos fill or fit it. One undo step.",
+            json!({ "ratio": { "type": "string", "enum": editor::RATIOS.iter().map(|r| r.0).collect::<Vec<_>>() }, "framing": { "type": "string", "enum": ["fill", "fit"], "description": "fill (default) crops the sides; fit keeps the whole picture." } }),
+            &["ratio"],
+        ),
+        tool(
+            "export",
+            "Render the video to a new MP4 in the allowed folder. Existing files are never overwritten. Follow it with export_status.",
+            json!({ "name": string("A file name without folders, such as vertical.mp4."), "resolution": { "type": "integer", "enum": editor::RESOLUTIONS }, "fps": { "type": "integer", "enum": editor::FRAME_RATES }, "quality": { "type": "string", "enum": ["low", "medium", "high"] } }),
+            &["name"],
+        ),
+        tool("export_status", "Progress or result of the last export.", json!({}), &[]),
         tool("list_stickers", "The built-in stickers.", json!({}), &[]),
         tool(
             "add_sticker",
@@ -277,6 +302,7 @@ pub fn slow(ed: &Editor, name: &str, args: &Value) -> Option<Result<Task, String
     match name {
         "get_frame" => Some(frame(ed, args)),
         "transcribe" => Some(transcribe(ed, args)),
+        "detect_silences" => Some(detect(ed, args)),
         _ => None,
     }
 }
@@ -332,7 +358,16 @@ fn on_timeline(start: f64, duration: f64, speed: f64, from: f64, to: f64) -> (f6
     (place(from), place(to))
 }
 
-fn transcribe(ed: &Editor, args: &Value) -> Result<Task, String> {
+/// Where a clip's sound comes from and where it plays.
+struct Heard {
+    path: String,
+    start: f64,
+    duration: f64,
+    speed: f64,
+    source: f64,
+}
+
+fn heard(ed: &Editor, args: &Value) -> Result<Heard, String> {
     let id = text_arg(args, "clip_id")?;
     let clip = ed
         .project()
@@ -340,19 +375,244 @@ fn transcribe(ed: &Editor, args: &Value) -> Result<Task, String> {
         .clip(id)
         .ok_or_else(|| format!("No existe el clip «{id}»."))?;
     if clip.speed_curve.is_some() {
-        return Err("Todavía no se puede transcribir un clip con curva de velocidad.".to_string());
+        return Err("Todavía no se puede analizar un clip con curva de velocidad.".to_string());
     }
     let path = editor::media_path(ed, id).ok_or_else(|| "Ese clip no tiene sonido.".to_string())?;
-    let (start, duration, speed, source) = (
-        clip.start,
-        clip.duration,
-        clip.speed.max(0.0625),
-        clip.source_start,
-    );
+    Ok(Heard {
+        path,
+        start: clip.start,
+        duration: clip.duration,
+        speed: clip.speed.max(0.0625),
+        source: clip.source_start,
+    })
+}
+
+/// The stretches of `pcm` quieter than `db` for at least `shortest` seconds,
+/// each drawn in by `pad` so that words keep their edges.
+fn quiet(pcm: &[f32], rate: usize, db: f64, shortest: f64, pad: f64) -> Vec<(f64, f64)> {
+    let window = (rate / 50).max(1);
+    let limit = 10f64.powf(db / 20.0);
+    let mut found = Vec::new();
+    let mut since = None;
+    let loud: Vec<bool> = pcm
+        .chunks(window)
+        .map(|w| (w.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / w.len() as f64).sqrt() >= limit)
+        .collect();
+    let at = |i: usize| (i * window).min(pcm.len()) as f64 / rate as f64;
+    for (i, loud) in loud.iter().copied().chain([true]).enumerate() {
+        match (loud, since) {
+            (false, None) => since = Some(i),
+            (true, Some(first)) => {
+                let (from, to) = (at(first), at(i));
+                if to - from >= shortest && to - from > 2.0 * pad {
+                    found.push((from + pad, to - pad));
+                }
+                since = None;
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+fn detect(ed: &Editor, args: &Value) -> Result<Task, String> {
+    let clip = heard(ed, args)?;
+    let db = args["threshold_db"].as_f64().unwrap_or(-35.0).clamp(-80.0, -5.0);
+    let shortest = seconds(args, "min_seconds")?.unwrap_or(0.6).max(0.2);
+    Ok(Box::new(move || {
+        let options = concat_media::AudioOptions {
+            start: Some(clip.source),
+            duration: Some(clip.duration * clip.speed),
+            filters: Vec::new(),
+            rate: 8_000,
+            channels: 1,
+            format: concat_media::SampleFormat::F32,
+            stream: None,
+        };
+        let pcm = concat_media::AudioDecoder::open(&clip.path, &options)
+            .and_then(|mut d| d.collect_f32())
+            .map_err(|e| format!("No se pudo leer el sonido: {e}"))?;
+        if pcm.is_empty() {
+            return Err("Ese clip no tiene sonido.".to_string());
+        }
+        // Measured in the source: a faster clip makes its silences shorter.
+        let ranges: Vec<Value> = quiet(&pcm, 8_000, db, shortest * clip.speed, 0.12 * clip.speed)
+            .into_iter()
+            .map(|(from, to)| {
+                let (from, to) = on_timeline(clip.start, clip.duration, clip.speed, from, to);
+                json!({ "start": from, "end": to })
+            })
+            .collect();
+        Ok(json!({ "ranges": ranges }))
+    }))
+}
+
+/// Shorter pieces than this are not worth leaving or cutting.
+const SLIVER: f64 = 0.05;
+
+/// `ranges` inside `[start, end]`, in order, joined where they touch or all
+/// but touch, each other or the ends.
+fn tidy_ranges(mut ranges: Vec<(f64, f64)>, start: f64, end: f64) -> Vec<(f64, f64)> {
+    ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (from, to) in ranges {
+        let mut from = from.max(start);
+        let mut to = to.min(end);
+        if from - start < SLIVER {
+            from = start;
+        }
+        if end - to < SLIVER {
+            to = end;
+        }
+        if to - from < SLIVER {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if from - last.1 < SLIVER => last.1 = last.1.max(to),
+            _ => out.push((from, to)),
+        }
+    }
+    out
+}
+
+fn remove_ranges(ed: &mut Editor, scope: &Scope, args: &Value) -> Result<Value, String> {
+    let id = text_arg(args, "clip_id")?;
+    let (start, duration, track) = editable(ed, id, scope)?;
+    let asked = args["ranges"].as_array().ok_or("Falta la lista «ranges».")?;
+    let asked: Vec<(f64, f64)> = asked
+        .iter()
+        .map(|r| Ok((needed(r, "start")?, needed(r, "end")?)))
+        .collect::<Result<_, String>>()?;
+    let ranges = tidy_ranges(asked, start, start + duration);
+    if ranges.is_empty() {
+        return Err("Ningún tramo cae dentro del clip.".to_string());
+    }
+    let gesture = Some("mcp-ranges");
+    let mut removed = 0.0;
+    // From the last one back, so that the times of the others still hold.
+    for &(from, to) in ranges.iter().rev() {
+        let middle = (from + to) / 2.0;
+        let piece = |ed: &Editor, at: f64| {
+            ed.project()
+                .active()
+                .clips
+                .iter()
+                .find(|c| c.track_id == track && c.start < at && at < c.start + c.duration)
+                .map(|c| (c.id.clone(), c.start, c.duration))
+        };
+        for cut in [to, from] {
+            if let Some((clip_id, s, d)) = piece(ed, middle) {
+                if cut - s > SLIVER / 2.0 && s + d - cut > SLIVER / 2.0 {
+                    let command = Command::SplitClips {
+                        clip_ids: vec![clip_id],
+                        time: cut,
+                    };
+                    let _ = ed.apply_within(gesture, command);
+                }
+            }
+        }
+        if let Some((clip_id, _, length)) = piece(ed, middle) {
+            let command = Command::RemoveClips {
+                clip_ids: vec![clip_id],
+                ripple: true,
+            };
+            if ed.apply_within(gesture, command).is_ok_and(|o| o.applied) {
+                removed += length;
+            }
+        }
+    }
+    ed.end_gesture();
+    if removed == 0.0 {
+        return Err("No se pudo cortar.".to_string());
+    }
+    Ok(json!({ "ok": true, "removed_seconds": removed, "cuts": ranges.len() }))
+}
+
+fn set_canvas(ed: &mut Editor, scope: &Scope, args: &Value) -> Result<Value, String> {
+    let ratio = text_arg(args, "ratio")?;
+    let framing = match args["framing"].as_str().unwrap_or("fill") {
+        "fill" => editor::Framing::Fill,
+        "fit" => editor::Framing::Fit,
+        _ => return Err("«framing» es fill o fit.".to_string()),
+    };
+    let v = ed.project().active().video;
+    let (width, height) = editor::frame_size(ratio, v.width.min(v.height))
+        .ok_or_else(|| "No existe esa proporción.".to_string())?;
+    let gesture = Some("mcp-canvas");
+    let mut video = v;
+    (video.width, video.height) = (width, height);
+    let timeline_id = ed.project().active().id.clone();
+    let _ = ed.apply_within(gesture, Command::SetTimelineVideo { timeline_id, video });
+    // Videos only: pictures and stickers keep the size they were given.
+    let videos: Vec<String> = editor::view(ed)
+        .clips
+        .iter()
+        .filter(|c| c.kind == "video" && !scope.locked.contains(&c.track_id))
+        .filter(|c| {
+            !c.media_path
+                .as_deref()
+                .is_some_and(|p| p.to_ascii_lowercase().ends_with(".gif"))
+        })
+        .map(|c| c.id.clone())
+        .collect();
+    for clip_id in &videos {
+        let command = Command::FrameClip {
+            clip_id: clip_id.clone(),
+            framing,
+            at: 0.0,
+        };
+        let _ = ed.apply_within(gesture, command);
+    }
+    ed.end_gesture();
+    Ok(json!({ "width": width, "height": height, "videos_framed": videos.len() }))
+}
+
+/// The file `name` would be exported to: a new MP4 right in the folder.
+pub fn export_target(folder: &Path, name: &str) -> Result<PathBuf, String> {
+    let bad = || "«name» debe ser un nombre de archivo, sin carpetas.".to_string();
+    let name = name.trim();
+    if name.is_empty()
+        || name.len() > 150
+        || name.starts_with('.')
+        || name.chars().any(|c| c.is_control() || "\\/:*?\"<>|".contains(c))
+    {
+        return Err(bad());
+    }
+    let stem = name.split('.').next().unwrap_or_default().trim().to_ascii_uppercase();
+    let numbered = stem.len() == 4
+        && (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.ends_with(|c: char| c.is_ascii_digit());
+    if numbered || ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) {
+        return Err(bad());
+    }
+    let file = if name.to_ascii_lowercase().ends_with(".mp4") {
+        name.to_string()
+    } else {
+        format!("{name}.mp4")
+    };
+    if !folder.is_dir() {
+        return Err("La carpeta permitida no existe.".to_string());
+    }
+    let path = folder.join(file);
+    if path.symlink_metadata().is_ok() {
+        return Err("Ya existe un archivo con ese nombre; elige otro.".to_string());
+    }
+    Ok(path)
+}
+
+fn transcribe(ed: &Editor, args: &Value) -> Result<Task, String> {
+    let Heard {
+        path,
+        start,
+        duration,
+        speed,
+        source,
+    } = heard(ed, args)?;
+    let words = args["words"].as_bool().unwrap_or(false);
     if !captions::model_ready() {
         return Err("Falta el modelo de voz (ggml-base.bin) junto al ejecutable.".to_string());
     }
-    let key = format!("{path}|{source:.3}|{:.3}", duration * speed);
+    let key = format!("{path}|{source:.3}|{:.3}|{words}", duration * speed);
     Ok(Box::new(move || {
         let job = {
             let mut heard = HEARD.lock().map_err(|e| e.to_string())?;
@@ -365,7 +625,7 @@ fn transcribe(ed: &Editor, args: &Value) -> Result<Task, String> {
                     if busy {
                         return Err("Hay otra transcripción en marcha; espera.".to_string());
                     }
-                    let job = captions::start(path, source, duration * speed, 0.0);
+                    let job = captions::start_with(path, source, duration * speed, 0.0, words);
                     heard.insert(key.clone(), job.clone());
                     job
                 }
@@ -539,6 +799,8 @@ pub fn call(ed: &mut Editor, scope: &Scope, name: &str, args: &Value) -> Result<
                 .ok_or_else(|| "No se pudo añadir el texto.".to_string())?;
             Ok(json!({ "clip_id": id }))
         }
+        "remove_ranges" => remove_ranges(ed, scope, args),
+        "set_canvas" => set_canvas(ed, scope, args),
         "list_stickers" => Ok(stickers::STICKERS
             .iter()
             .map(|s| json!({ "code": s.code, "name": s.name, "group": stickers::GROUPS[s.group] }))
@@ -621,6 +883,49 @@ mod tests {
         let ed = Editor::new();
         assert!(slow(&ed, "get_frame", &json!({ "time": 0 })).unwrap().is_err());
         assert!(slow(&ed, "undo", &json!({})).is_none());
+    }
+
+    #[test]
+    fn silences_are_found_and_ranges_tidied() {
+        // 1 s of sound, 1 s of nothing, 1 s of sound.
+        let pcm: Vec<f32> = (0..3000)
+            .map(|i| if (1000..2000).contains(&i) { 0.0 } else { 0.5 })
+            .collect();
+        let found = quiet(&pcm, 1000, -35.0, 0.6, 0.1);
+        assert_eq!(found.len(), 1);
+        assert!((found[0].0 - 1.1).abs() < 0.03 && (found[0].1 - 1.9).abs() < 0.03);
+        assert!(quiet(&pcm, 1000, -35.0, 1.5, 0.1).is_empty());
+        let tidy = tidy_ranges(vec![(5.0, 6.0), (0.01, 1.0), (0.9, 2.0), (9.0, 20.0)], 0.0, 10.0);
+        assert_eq!(tidy, vec![(0.0, 2.0), (5.0, 6.0), (9.0, 10.0)]);
+    }
+
+    #[test]
+    fn ranges_are_cut_out_in_one_step_and_the_canvas_turns() {
+        let mut ed = Editor::new();
+        let none = HashSet::new();
+        let added = run(&mut ed, &none, "add_text", json!({ "content": "x", "start": 0, "duration": 10 })).unwrap();
+        let id = added["clip_id"].as_str().unwrap().to_string();
+        let ranges = json!([{ "start": 2, "end": 3 }, { "start": 6, "end": 8 }]);
+        run(&mut ed, &none, "remove_ranges", json!({ "clip_id": id, "ranges": ranges })).unwrap();
+        let total: f64 = ed.project().active().clips.iter().map(|c| c.duration).sum();
+        assert!((total - 7.0).abs() < 0.05, "{total}");
+        assert_eq!(ed.project().active().clips.len(), 3);
+        run(&mut ed, &none, "undo", json!({})).unwrap();
+        assert_eq!(ed.project().active().clips.len(), 1);
+        run(&mut ed, &none, "set_canvas", json!({ "ratio": "9:16" })).unwrap();
+        assert_eq!(editor::video_size(&ed), (1080, 1920));
+        run(&mut ed, &none, "undo", json!({})).unwrap();
+        assert_eq!(editor::video_size(&ed), (1920, 1080));
+    }
+
+    #[test]
+    fn exports_stay_in_the_folder_and_overwrite_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("ya.mp4"), b"x").unwrap();
+        assert!(export_target(dir.path(), "nuevo").unwrap().ends_with("nuevo.mp4"));
+        for bad in ["ya.mp4", "ya", "..\\fuera.mp4", "a/b.mp4", "C:x.mp4", "NUL", "com1.mp4", ""] {
+            assert!(export_target(dir.path(), bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
