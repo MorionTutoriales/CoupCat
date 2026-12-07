@@ -951,7 +951,7 @@ pub fn timeline_panel(c: &Ctx) -> Element {
           }
             div { class: "tl-status",
                 span { class: "tl-status-text",
-                    "Arrastra la regla para moverte · el clip para moverlo · los bordes para recortar · un hueco para seleccionar varios · {tl.clip_count} clip(s) · {tl.track_count} pista(s)"
+                    "Arrastra la regla para moverte · el clip para moverlo · los bordes para recortar · un hueco para seleccionar varios · botón central para desplazarte · {tl.clip_count} clip(s) · {tl.track_count} pista(s)"
                 }
                 button {
                     class: "tl-sbtn",

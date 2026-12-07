@@ -347,6 +347,7 @@
     .tb-sep { width: 1px; height: 18px; background: #2f3340; margin: 0 4px; }
     .tl-main { flex: 1; display: flex; min-height: 0; }
     .tl-scroll { position: relative; flex: 1; min-width: 0; overflow: auto; padding: 8px; }
+    html.panning, html.panning * { cursor: grabbing !important; }
     .tl-scroll::-webkit-scrollbar { width: 12px; height: 12px; }
     .tl-scroll::-webkit-scrollbar-track { background: #15161d; }
     .tl-scroll::-webkit-scrollbar-thumb { background: #3a3f4f; border-radius: var(--radius-sm); border: 2px solid #15161d; }
