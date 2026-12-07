@@ -9,9 +9,16 @@ use super::Ctx;
 use crate::editor;
 use crate::export::{self, Options, Quality};
 
+/// Open the dialog for the whole timeline.
 pub fn open(c: &Ctx) {
-    let mut options = c.export_options;
+    open_for(c, Vec::new());
+}
+
+/// Open the dialog for these clips only; none means the whole timeline.
+pub fn open_for(c: &Ctx, ids: Vec<String>) {
+    let (mut options, mut only) = (c.export_options, c.export_only);
     if !(c.exporting)() {
+        only.set(ids);
         options.set(Some(Options::of(&c.project.borrow())));
     }
 }
@@ -21,20 +28,25 @@ fn run(c: &Ctx) {
     let mut options = c.export_options;
     let Some(chosen) = options() else { return };
     let c = c.clone();
+    let ids = c.export_only.peek().clone();
     options.set(None);
     // The dialog is gone by the time the file is picked: outlive it.
     spawn_forever(async move {
         let Some(file) = rfd::AsyncFileDialog::new()
             .add_filter("Vídeo MP4", &["mp4"])
             .set_title("Exportar vídeo")
-            .set_file_name("coupcat-export.mp4")
+            .set_file_name(if ids.is_empty() {
+                "coupcat-export.mp4"
+            } else {
+                "coupcat-seleccion.mp4"
+            })
             .save_file()
             .await
         else {
             return;
         };
         let output = file.path().to_string_lossy().into_owned();
-        if let Err(e) = begin(&c, output, chosen) {
+        if let Err(e) = begin(&c, output, chosen, &ids) {
             let mut error = c.error;
             error.set(Some(e));
         }
@@ -42,13 +54,13 @@ fn run(c: &Ctx) {
 }
 
 /// Start rendering to `output`, with the progress bar. One at a time.
-pub fn begin(c: &Ctx, output: String, chosen: Options) -> Result<(), String> {
+pub fn begin(c: &Ctx, output: String, chosen: Options, ids: &[String]) -> Result<(), String> {
     let (mut export_msg, mut exporting) = (c.export_msg, c.exporting);
     let (mut stage, mut pct, mut handle) = (c.export_stage, c.export_pct, c.export_handle);
     if exporting() {
         return Err("Ya hay una exportación en marcha.".to_string());
     }
-    let request = export::build_request(&c.project.borrow(), output, chosen)?;
+    let request = export::build_request(&c.project.borrow(), output, chosen, ids)?;
     export_msg.set(None);
     exporting.set(true);
     stage.set("preparando".to_string());
@@ -77,7 +89,17 @@ pub fn dialog(c: &Ctx) -> Element {
         return rsx! {};
     };
     let (width, height) = o.size(&c.project.borrow());
-    let seconds = (c.timeline)().duration;
+    let ids = (c.export_only)();
+    let seconds = if ids.is_empty() {
+        (c.timeline)().duration
+    } else {
+        export::only(c.project.borrow().project(), &ids).1
+    };
+    let heading = match ids.len() {
+        0 => "Exportar vídeo".to_string(),
+        1 => "Exportar el clip seleccionado".to_string(),
+        n => format!("Exportar {n} clips seleccionados"),
+    };
     let size = size_label(o.estimate(&c.project.borrow(), seconds));
     let length = length_label(seconds);
     let mbps = o.quality.kbps(width, height, o.fps()) as f64 / 1000.0;
@@ -101,7 +123,7 @@ pub fn dialog(c: &Ctx) -> Element {
     rsx! {
         div { class: "modal-back",
             div { class: "modal rec-modal", id: "export-modal",
-                div { class: "modal-title", "Exportar vídeo" }
+                div { class: "modal-title", id: "exp-title", "{heading}" }
                 label { class: "rec-row",
                     span { "Resolución" }
                     select {

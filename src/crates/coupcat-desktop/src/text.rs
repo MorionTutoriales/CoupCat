@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use concat_export::{ClipKind, ExportClip};
 use concat_project::commands::ClipPatch;
-use concat_project::model::{ClipKind as ModelClipKind, TextAlign, TextCase, TextStyle};
+use concat_project::model::{ClipKind as ModelClipKind, Project, TextAlign, TextCase, TextStyle};
 use concat_project::{Command, Editor};
 use concat_text::{Align, Fonts, PlateShape, TitleStyle};
 
@@ -28,15 +28,20 @@ thread_local! {
 /// The full flattened clip list for a timeline: the engine's non-text clips
 /// plus every title rasterised to a still, at `width` × `height`.
 pub fn clips(editor: &Editor, width: u32, height: u32) -> Vec<ExportClip> {
+    clips_of(editor.project(), width, height)
+}
+
+/// [`clips`] for a project that is not the one being edited.
+pub fn clips_of(project: &Project, width: u32, height: u32) -> Vec<ExportClip> {
     // flatten_timeline_in with the project folder so cutout clips get their
     // mask directory named (background removal); without a folder a cutout
     // leaves the picture whole.
     let mut list = concat_export::flatten::flatten_timeline_in(
-        editor.project(),
+        project,
         None,
         Some(&crate::cutout::project_dir()),
     );
-    let timeline = editor.project().active();
+    let timeline = project.active();
     for clip in &timeline.clips {
         if clip.kind == ModelClipKind::Shape {
             let track = timeline.tracks.iter().position(|t| t.id == clip.track_id);

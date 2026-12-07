@@ -118,6 +118,10 @@ pub struct Ctx {
     pub export_msg: Signal<Option<String>>,
     /// The export dialog, while it is open.
     pub export_options: Signal<Option<crate::export::Options>>,
+    /// The clips the export dialog is for; empty is the whole timeline.
+    pub export_only: Signal<Vec<String>>,
+    /// Where the clip menu is open, in window pixels.
+    pub clip_menu: Signal<Option<(f64, f64)>>,
 
     // ---- Project file
     pub project_path: Signal<Option<PathBuf>>,
