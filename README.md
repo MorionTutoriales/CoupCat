@@ -126,6 +126,12 @@ sobre uno de ellos y elige **Exportar**. Sale un solo vídeo con ellos, en su
 orden y sin los huecos; la música o los títulos de otras pistas salen solo si
 también están seleccionados.
 
+## Importar archivos
+
+Con el botón **＋ Importar** o arrastrando vídeos, audios e imágenes desde el
+Explorador de Windows a cualquier parte de la ventana. Quedan en la librería; de
+ahí se arrastran a la línea de tiempo.
+
 ## Momentos destacados
 
 Para sacar lo mejor de una grabación de horas: selecciona el clip, pulsa **✨ Momentos** → **Buscar**, revisa la lista (cada fila lleva el cabezal a ese punto) y pulsa **Dejar** para quedarte solo con los marcados, uno tras otro. Ctrl+Z devuelve el clip entero.

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 
 use crate::editor;
@@ -386,6 +387,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     let rec = use_recorder();
     let agent = crate::ui::agent::use_agent();
     let highlights = use_signal(|| None::<crate::ui::highlights::Panel>);
+    let mut file_over = use_signal(|| false);
     // True when the edit differs from the saved one. Recomputed only when the
     // timeline changes (not on every playback tick).
     let dirty = use_memo({
@@ -527,9 +529,36 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
 
     use_shortcuts(&c);
 
+    let dropper = c.clone();
+    // Dioxus 0.6 looks for the element under a dragged file with screen pixels,
+    // which on a scaled display misses it, or falls outside the page and loses
+    // the drop. Give it page pixels.
+    use_effect(|| {
+        let _ = dioxus::document::eval(
+            "const i = window.interpreter, over = i && i.handleWindowsDragOver;
+             if (over) i.handleWindowsDragOver = (x, y) =>
+                 over.call(i, x / devicePixelRatio, y / devicePixelRatio);",
+        );
+    });
+
     rsx! {
         style { {STYLE} }
         div { class: if dragging_fx().is_some() { "app fx-drag" } else { "app" },
+            // Files from outside the window. The app's own drags use the mouse
+            // events, so these never come from inside it.
+            ondragover: move |e: DragEvent| {
+                e.prevent_default();
+                file_over.set(true);
+            },
+            ondragleave: move |_| file_over.set(false),
+            ondrop: move |e: DragEvent| {
+                e.prevent_default();
+                file_over.set(false);
+                if let Some(files) = e.files() {
+                    let paths = files.files().into_iter().map(Into::into).collect();
+                    crate::ui::resources::import_dropped(&dropper, paths);
+                }
+            },
             onmousemove: move |e: MouseEvent| {
                 if let Some((y0, h0)) = resizing() {
                     // The button was let go outside the window (no mouseup reached
@@ -571,6 +600,9 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
             {crate::ui::highlights::panel(&c)}
             {crate::ui::clip_menu::menu(&c)}
             {recorder_dialog(&c)}
+            if file_over() {
+                div { class: "drop-hint", id: "drop-hint", "Suelta para añadir a la librería" }
+            }
         }
     }
 }
