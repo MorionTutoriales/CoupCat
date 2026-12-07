@@ -13,7 +13,7 @@ use base64::Engine as _;
 use concat_project::{Command, Editor};
 use serde_json::{Value, json};
 
-use crate::{captions, editor, monitor, stickers, text};
+use crate::{captions, editor, highlights, monitor, stickers, text};
 
 /// The files an agent may import, by extension.
 const MEDIA: &[&str] = &[
@@ -111,6 +111,18 @@ pub fn list() -> Vec<Value> {
         tool(
             "remove_ranges",
             "Cut stretches out of a clip and close the gaps (silences, filler words). One undo step. Timeline times change afterwards: call get_project again.",
+            json!({ "clip_id": string("The clip."), "ranges": { "type": "array", "items": { "type": "object", "properties": { "start": { "type": "number" }, "end": { "type": "number" } }, "required": ["start", "end"] } } }),
+            &["clip_id", "ranges"],
+        ),
+        tool(
+            "find_highlights",
+            "The liveliest moments of a clip by loudness (laughs, shouting), in timeline times. It cannot tell a laugh from other noise: check them with transcribe or get_frame. Hours of sound may answer status \"working\": call again.",
+            json!({ "clip_id": string("A video or audio clip."), "count": { "type": "integer", "description": "How many, 12 by default." }, "before": number("Seconds kept before each reaction, 12 by default."), "after": number("Seconds kept after, 4 by default.") }),
+            &["clip_id"],
+        ),
+        tool(
+            "keep_ranges",
+            "Leave only these stretches of a clip, one after the other. One undo step.",
             json!({ "clip_id": string("The clip."), "ranges": { "type": "array", "items": { "type": "object", "properties": { "start": { "type": "number" }, "end": { "type": "number" } }, "required": ["start", "end"] } } }),
             &["clip_id", "ranges"],
         ),
@@ -303,6 +315,7 @@ pub fn slow(ed: &Editor, name: &str, args: &Value) -> Option<Result<Task, String
         "get_frame" => Some(frame(ed, args)),
         "transcribe" => Some(transcribe(ed, args)),
         "detect_silences" => Some(detect(ed, args)),
+        "find_highlights" => Some(find_highlights(ed, args)),
         _ => None,
     }
 }
@@ -447,85 +460,14 @@ fn detect(ed: &Editor, args: &Value) -> Result<Task, String> {
     }))
 }
 
-/// Shorter pieces than this are not worth leaving or cutting.
-const SLIVER: f64 = 0.05;
-
-/// `ranges` inside `[start, end]`, in order, joined where they touch or all
-/// but touch, each other or the ends.
-fn tidy_ranges(mut ranges: Vec<(f64, f64)>, start: f64, end: f64) -> Vec<(f64, f64)> {
-    ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut out: Vec<(f64, f64)> = Vec::new();
-    for (from, to) in ranges {
-        let mut from = from.max(start);
-        let mut to = to.min(end);
-        if from - start < SLIVER {
-            from = start;
-        }
-        if end - to < SLIVER {
-            to = end;
-        }
-        if to - from < SLIVER {
-            continue;
-        }
-        match out.last_mut() {
-            Some(last) if from - last.1 < SLIVER => last.1 = last.1.max(to),
-            _ => out.push((from, to)),
-        }
-    }
-    out
-}
-
-fn remove_ranges(ed: &mut Editor, scope: &Scope, args: &Value) -> Result<Value, String> {
-    let id = text_arg(args, "clip_id")?;
-    let (start, duration, track) = editable(ed, id, scope)?;
-    let asked = args["ranges"].as_array().ok_or("Falta la lista «ranges».")?;
-    let asked: Vec<(f64, f64)> = asked
+/// The `ranges` of a call, as pairs of timeline seconds.
+fn ranges_arg(args: &Value) -> Result<Vec<(f64, f64)>, String> {
+    args["ranges"]
+        .as_array()
+        .ok_or("Falta la lista «ranges».")?
         .iter()
         .map(|r| Ok((needed(r, "start")?, needed(r, "end")?)))
-        .collect::<Result<_, String>>()?;
-    let ranges = tidy_ranges(asked, start, start + duration);
-    if ranges.is_empty() {
-        return Err("Ningún tramo cae dentro del clip.".to_string());
-    }
-    let gesture = Some("mcp-ranges");
-    let mut removed = 0.0;
-    // From the last one back, so that the times of the others still hold.
-    for &(from, to) in ranges.iter().rev() {
-        let middle = (from + to) / 2.0;
-        let piece = |ed: &Editor, at: f64| {
-            ed.project()
-                .active()
-                .clips
-                .iter()
-                .find(|c| c.track_id == track && c.start < at && at < c.start + c.duration)
-                .map(|c| (c.id.clone(), c.start, c.duration))
-        };
-        for cut in [to, from] {
-            if let Some((clip_id, s, d)) = piece(ed, middle) {
-                if cut - s > SLIVER / 2.0 && s + d - cut > SLIVER / 2.0 {
-                    let command = Command::SplitClips {
-                        clip_ids: vec![clip_id],
-                        time: cut,
-                    };
-                    let _ = ed.apply_within(gesture, command);
-                }
-            }
-        }
-        if let Some((clip_id, _, length)) = piece(ed, middle) {
-            let command = Command::RemoveClips {
-                clip_ids: vec![clip_id],
-                ripple: true,
-            };
-            if ed.apply_within(gesture, command).is_ok_and(|o| o.applied) {
-                removed += length;
-            }
-        }
-    }
-    ed.end_gesture();
-    if removed == 0.0 {
-        return Err("No se pudo cortar.".to_string());
-    }
-    Ok(json!({ "ok": true, "removed_seconds": removed, "cuts": ranges.len() }))
+        .collect()
 }
 
 fn set_canvas(ed: &mut Editor, scope: &Scope, args: &Value) -> Result<Value, String> {
@@ -598,6 +540,64 @@ pub fn export_target(folder: &Path, name: &str) -> Result<PathBuf, String> {
         return Err("Ya existe un archivo con ese nombre; elige otro.".to_string());
     }
     Ok(path)
+}
+
+/// Searches by what was asked, so that asking again does not redo one.
+static SEARCHES: LazyLock<Mutex<HashMap<String, highlights::Job>>> =
+    LazyLock::new(Default::default);
+
+fn find_highlights(ed: &Editor, args: &Value) -> Result<Task, String> {
+    let Heard {
+        path,
+        start,
+        duration,
+        speed,
+        source,
+    } = heard(ed, args)?;
+    let usual = highlights::Wanted::default();
+    let wanted = highlights::Wanted {
+        count: args["count"]
+            .as_u64()
+            .map_or(usual.count, |n| n.min(100) as usize),
+        before: seconds(args, "before")?.unwrap_or(usual.before),
+        after: seconds(args, "after")?.unwrap_or(usual.after),
+    }
+    .tidy();
+    let key = format!("{path}|{source:.3}|{:.3}|{wanted:?}", duration * speed);
+    Ok(Box::new(move || {
+        let job = SEARCHES
+            .lock()
+            .map_err(|e| e.to_string())?
+            .entry(key.clone())
+            .or_insert_with(|| highlights::start(path, source, duration * speed, wanted))
+            .clone();
+        let asked = Instant::now();
+        loop {
+            let progress = job.shared.lock().map_err(|e| e.to_string())?.clone();
+            match progress.result {
+                Some(Ok(found)) => {
+                    let moments: Vec<Value> = found
+                        .iter()
+                        .map(|m| {
+                            let (from, to) = on_timeline(start, duration, speed, m.start, m.end);
+                            json!({ "start": from, "end": to, "score": m.score })
+                        })
+                        .collect();
+                    return Ok(json!({ "status": "done", "moments": moments }));
+                }
+                Some(Err(why)) => {
+                    if let Ok(mut searches) = SEARCHES.lock() {
+                        searches.remove(&key);
+                    }
+                    return Err(why);
+                }
+                None if asked.elapsed() > PATIENCE => {
+                    return Ok(json!({ "status": "working", "percent": progress.percent.round() }));
+                }
+                None => std::thread::sleep(Duration::from_millis(200)),
+            }
+        }
+    }))
 }
 
 fn transcribe(ed: &Editor, args: &Value) -> Result<Task, String> {
@@ -799,7 +799,16 @@ pub fn call(ed: &mut Editor, scope: &Scope, name: &str, args: &Value) -> Result<
                 .ok_or_else(|| "No se pudo añadir el texto.".to_string())?;
             Ok(json!({ "clip_id": id }))
         }
-        "remove_ranges" => remove_ranges(ed, scope, args),
+        "remove_ranges" => {
+            let id = text_arg(args, "clip_id")?;
+            let (removed, cuts) = highlights::cut(ed, id, ranges_arg(args)?, scope.locked)?;
+            Ok(json!({ "ok": true, "removed_seconds": removed, "cuts": cuts }))
+        }
+        "keep_ranges" => {
+            let id = text_arg(args, "clip_id")?;
+            let (kept, pieces) = highlights::keep(ed, id, ranges_arg(args)?, scope.locked)?;
+            Ok(json!({ "ok": true, "kept_seconds": kept, "pieces": pieces }))
+        }
         "set_canvas" => set_canvas(ed, scope, args),
         "list_stickers" => Ok(stickers::STICKERS
             .iter()
@@ -895,7 +904,7 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert!((found[0].0 - 1.1).abs() < 0.03 && (found[0].1 - 1.9).abs() < 0.03);
         assert!(quiet(&pcm, 1000, -35.0, 1.5, 0.1).is_empty());
-        let tidy = tidy_ranges(vec![(5.0, 6.0), (0.01, 1.0), (0.9, 2.0), (9.0, 20.0)], 0.0, 10.0);
+        let tidy = highlights::tidy_ranges(vec![(5.0, 6.0), (0.01, 1.0), (0.9, 2.0), (9.0, 20.0)], 0.0, 10.0);
         assert_eq!(tidy, vec![(0.0, 2.0), (5.0, 6.0), (9.0, 10.0)]);
     }
 

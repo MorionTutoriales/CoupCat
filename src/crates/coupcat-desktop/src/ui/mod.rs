@@ -8,6 +8,7 @@ pub mod banners;
 pub mod ctx;
 pub mod export_dialog;
 pub mod files;
+pub mod highlights;
 pub mod inspector;
 pub mod recorder;
 pub mod resources;

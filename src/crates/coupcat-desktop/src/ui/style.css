@@ -574,6 +574,17 @@
     .ratio-gear { height: 24px; padding: 0 8px; font-size: 11px; }
     .set-num { width: 80px; }
     .agent-on { color: var(--danger); }
+    .hl-panel {
+        position: fixed; top: 70px; right: 12px; bottom: 12px; width: 300px; z-index: 40;
+        display: flex; flex-direction: column; padding: 16px; box-sizing: border-box;
+        background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius);
+        box-shadow: 0 8px 30px rgba(0,0,0,.5);
+    }
+    .hl-panel .export-btn { flex: none; margin-bottom: 8px; }
+    .hl-list { flex: 1; min-height: 0; overflow-y: auto; }
+    .hl-item { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .hl-go { flex: 1; text-align: left; height: 28px; }
+    .hl-score { font-size: 11px; color: var(--muted); width: 36px; text-align: right; }
     .fit-row { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12px; }
     .fit-row > span { flex: 1; color: var(--muted); }
     .stage-ctrl-end { display: flex; justify-content: flex-end; gap: 6px; }
