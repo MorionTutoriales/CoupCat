@@ -119,6 +119,12 @@ Un agente como Claude Code o Codex puede editar el proyecto abierto.
 
 El servidor solo escucha en `127.0.0.1:47800`, pide una clave, está apagado al arrancar y cada cambio se deshace con Ctrl+Z. Quien tenga la clave puede editar el proyecto mientras el modo esté activo. También puede ver fotogramas del lienzo y transcribir lo que se dice en un clip (con el modelo de voz `ggml-base.bin` junto al ejecutable). Los fotogramas y textos que pida se envían al servicio de tu agente. Además puede detectar silencios y cortarlos, quitar muletillas a partir de la transcripción (tiempos aproximados; el modelo a veces no escribe los «eh»), pasar el proyecto a vertical y exportar un MP4 nuevo en la carpeta permitida, sin sobrescribir ([#67](https://github.com/MorionTutoriales/CoupCat/issues/67)).
 
+## Importar archivos
+
+Con el botón **＋ Importar** o arrastrando vídeos, audios e imágenes desde el
+Explorador de Windows a cualquier parte de la ventana. Quedan en la librería; de
+ahí se arrastran a la línea de tiempo.
+
 ## Momentos destacados
 
 Para sacar lo mejor de una grabación de horas: selecciona el clip, pulsa **✨ Momentos** → **Buscar**, revisa la lista (cada fila lleva el cabezal a ese punto) y pulsa **Dejar** para quedarte solo con los marcados, uno tras otro. Ctrl+Z devuelve el clip entero.

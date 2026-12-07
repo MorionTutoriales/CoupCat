@@ -8,7 +8,7 @@
 //! titles, at the playhead).
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
@@ -128,9 +128,9 @@ fn initials(name: &str) -> String {
 /// the user drags it there.
 async fn import_dialog(
     project: Rc<RefCell<concat_project::Editor>>,
-    mut media: Signal<Vec<MediaView>>,
-    mut timeline: Signal<TimelineView>,
-    mut error: Signal<Option<String>>,
+    media: Signal<Vec<MediaView>>,
+    timeline: Signal<TimelineView>,
+    error: Signal<Option<String>>,
     exts: &'static [&'static str],
     title: &'static str,
 ) {
@@ -142,12 +142,24 @@ async fn import_dialog(
     else {
         return;
     };
+    let paths: Vec<PathBuf> = files.iter().map(|f| f.path().to_path_buf()).collect();
+    add_files(&project, media, timeline, error, &paths);
+}
+
+/// Add each file to the library; the last one that could not be read is
+/// reported, without stopping the others.
+fn add_files(
+    project: &Rc<RefCell<concat_project::Editor>>,
+    mut media: Signal<Vec<MediaView>>,
+    mut timeline: Signal<TimelineView>,
+    mut error: Signal<Option<String>>,
+    paths: &[PathBuf],
+) {
     let mut last_err = None;
-    for file in &files {
-        let path = file.path().to_path_buf();
-        match concat_media::probe(&path) {
+    for path in paths {
+        match concat_media::probe(path) {
             Ok(info) => {
-                editor::import_media(&mut project.borrow_mut(), &info, &path);
+                editor::import_media(&mut project.borrow_mut(), &info, path);
             }
             Err(e) => last_err = Some(format!("{}: {e}", path.display())),
         }
@@ -155,6 +167,44 @@ async fn import_dialog(
     media.set(editor::media_list(&project.borrow()));
     timeline.set(editor::view(&project.borrow()));
     error.set(last_err);
+}
+
+fn has_ext(path: &Path, exts: &[&str]) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// Files dropped on the window from outside (#73). They go to the library, and
+/// the tab that lists them comes forward.
+pub fn import_dropped(c: &Ctx, paths: Vec<PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    let (good, other): (Vec<PathBuf>, Vec<PathBuf>) =
+        paths.into_iter().partition(|p| has_ext(p, MEDIA_EXTS));
+    let mut error = c.error;
+    if !good.is_empty() {
+        add_files(&c.project, c.media, c.timeline, error, &good);
+        let (mut tab, mut cat, mut search) = (c.res_tab, c.res_cat, c.res_search);
+        tab.set(if good.iter().all(|p| has_ext(p, AUDIO_EXTS)) {
+            ResTab::Audio
+        } else {
+            ResTab::Media
+        });
+        cat.set(0);
+        search.set(String::new());
+    }
+    if let Some(first) = other.first() {
+        let name = first.file_name().unwrap_or_default().to_string_lossy();
+        let more = match other.len() - 1 {
+            0 => String::new(),
+            n => format!(" y {n} más"),
+        };
+        error.set(Some(format!(
+            "No se puede importar «{name}»{more}: solo vídeo, audio o imagen."
+        )));
+    }
 }
 
 pub fn resources_panel(c: &Ctx) -> Element {
