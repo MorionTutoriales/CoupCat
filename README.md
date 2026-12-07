@@ -160,8 +160,13 @@ minutos.
 
    ```powershell
    $env:CMAKE_GENERATOR = "Ninja"
+   $env:CARGO_TARGET_DIR = "D:\cc-gpu"
    cargo build --release -p coupcat-desktop --features gpu
    ```
+
+   La carpeta de salida debe tener una ruta corta: con la habitual, la
+   compilación de Vulkan falla en Windows por rutas demasiado largas. El
+   ejecutable queda en `D:\cc-gpuelease`.
 
 3. Descarga `ggml-large-v3-turbo-q5_0.bin` (unos 570 MB) de
    [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) y ponlo
