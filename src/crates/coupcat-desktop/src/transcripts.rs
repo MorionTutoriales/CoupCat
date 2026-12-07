@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use concat_media::{AudioDecoder, AudioOptions, SampleFormat};
 use serde::{Deserialize, Serialize};
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext};
 
 use crate::captions;
 
@@ -43,6 +43,19 @@ pub struct Store {
     pub lines: Vec<Line>,
 }
 
+/// A far better model for a room with several voices. Used only with a graphics
+/// card: on the processor it takes several times the length of the recording.
+const BETTER: &str = "ggml-large-v3-turbo-q5_0.bin";
+
+fn model() -> PathBuf {
+    let better = captions::model_path().with_file_name(BETTER);
+    if better.exists() && captions::card().is_some() {
+        better
+    } else {
+        captions::model_path()
+    }
+}
+
 /// The file that holds the transcript of `media` in `language`. A file that is
 /// replaced or edited has another size or date, and so another transcript.
 fn file_of(media: &str, language: &str) -> PathBuf {
@@ -56,8 +69,14 @@ fn file_of(media: &str, language: &str) -> PathBuf {
             format!("{}|{changed}", m.len())
         })
         .unwrap_or_default();
+    // What another model heard is another transcript.
+    let better = if model().ends_with(BETTER) {
+        "|turbo"
+    } else {
+        ""
+    };
     // FNV-1a: the same from one build of the app to the next.
-    let hash = format!("{media}|{stamp}|{language}")
+    let hash = format!("{media}|{stamp}|{language}{better}")
         .bytes()
         .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
@@ -181,7 +200,7 @@ pub fn start(media: &str, language: &str, from: f64, to: f64) -> Result<(), Stri
     if gaps.is_empty() {
         return Ok(());
     }
-    if !captions::model_ready() {
+    if !model().exists() {
         return Err("Falta el modelo de voz (ggml-base.bin) junto al ejecutable.".to_string());
     }
     let status = Arc::new(Mutex::new(Status {
@@ -239,11 +258,8 @@ fn work(
     status: &Mutex<Status>,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
-    let context = WhisperContext::new_with_params(
-        &captions::model_path(),
-        WhisperContextParameters::default(),
-    )
-    .map_err(|e| format!("Modelo: {e}"))?;
+    let context = WhisperContext::new_with_params(&model(), captions::context_params())
+        .map_err(|e| format!("Modelo: {e}"))?;
     let mut state = context.create_state().map_err(|e| format!("Whisper: {e}"))?;
     let file = file_of(media, language);
     let mut store = load(media, language);

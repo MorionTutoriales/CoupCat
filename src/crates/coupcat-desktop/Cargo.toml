@@ -70,6 +70,14 @@ concat-vision = { workspace = true, features = ["infer"] }
 # MSVC toolchain). Used directly rather than via concat-speech to avoid its
 # concat-host + sherpa-onnx dependencies.
 whisper-rs = "0.16"
+# Only to tell the graphics cards apart.
+whisper-rs-sys = { version = "0.15", optional = true }
+
+[features]
+# Voice recognition on the graphics card (#79), through Vulkan. Building it
+# needs the Vulkan SDK; running it needs the card's driver. Off by default so
+# that the usual build runs anywhere.
+gpu = ["whisper-rs/vulkan", "dep:whisper-rs-sys"]
 
 [dev-dependencies]
 tempfile = "3"
