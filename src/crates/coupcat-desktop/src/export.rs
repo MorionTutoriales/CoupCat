@@ -14,6 +14,7 @@ use std::thread;
 
 use concat_export::{ExportRequest, Reporter};
 use concat_media::encode::RateMode;
+use concat_project::model::Project;
 use concat_project::Editor;
 
 /// Live progress of a running (or finished) export.
@@ -115,18 +116,66 @@ impl Options {
     }
 }
 
+/// A copy of the project with only the clips in `ids` (#75), in their order and
+/// without the time that none of them covers. Returns it with its length.
+pub fn only(project: &Project, ids: &[String]) -> (Project, f64) {
+    let mut copy = project.clone();
+    let before = project.active();
+    let timeline = copy.active_mut();
+    timeline.clips.retain(|c| ids.contains(&c.id));
+
+    // A transition belongs to the cut with the clip before it: without that
+    // clip there is nothing to blend from, even if another ends up next to it.
+    let alone: Vec<String> = timeline
+        .clips
+        .iter()
+        .filter(|c| {
+            !before.clips.iter().any(|o| {
+                ids.contains(&o.id)
+                    && o.id != c.id
+                    && o.track_id == c.track_id
+                    && (o.start + o.duration - c.start).abs() < 0.03
+            })
+        })
+        .map(|c| c.id.clone())
+        .collect();
+
+    let mut order: Vec<(f64, f64, String)> = timeline
+        .clips
+        .iter()
+        .map(|c| (c.start, c.duration, c.id.clone()))
+        .collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // `covered` is how far the selection reaches, `gaps` the empty time before.
+    let (mut covered, mut gaps) = (0.0_f64, 0.0_f64);
+    for (start, duration, id) in order {
+        gaps += (start - covered).max(0.0);
+        covered = covered.max(start + duration);
+        if let Some(clip) = timeline.clip_mut(&id) {
+            clip.start = start - gaps;
+            if alone.contains(&id) {
+                clip.transition_in = None;
+            }
+        }
+    }
+    (copy, covered - gaps)
+}
+
 /// Build an [`ExportRequest`] for the editor's active timeline, writing to
-/// `output`: H.264 with the chosen size, rate and bitrate.
+/// `output`: H.264 with the chosen size, rate and bitrate. With `ids`, only
+/// those clips; empty exports everything.
 pub fn build_request(
     editor: &Editor,
     output: String,
     options: Options,
+    ids: &[String],
 ) -> Result<ExportRequest, String> {
-    let project = editor.project();
+    let selection = (!ids.is_empty()).then(|| only(editor.project(), ids).0);
+    let project = selection.as_ref().unwrap_or(editor.project());
     let timeline = project.active();
     let v = timeline.video;
     let (width, height) = options.size(editor);
-    let clips = crate::text::clips(editor, width, height);
+    let clips = crate::text::clips_of(project, width, height);
     if clips.is_empty() {
         return Err("No hay nada en el timeline para exportar.".to_string());
     }
@@ -187,6 +236,23 @@ pub fn start(request: ExportRequest) -> Handle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_selection_closes_the_gaps_between_its_clips() {
+        let mut ed = Editor::new();
+        let add = |ed: &mut Editor, start: f64| crate::text::add_text(ed, start).unwrap();
+        let (a, _b, c) = (add(&mut ed, 2.0), add(&mut ed, 10.0), add(&mut ed, 30.0));
+        let length = ed.project().active().clip(&a).unwrap().duration;
+        let ids = [c.clone(), a.clone()];
+        let (copy, total) = only(ed.project(), &ids);
+        assert_eq!(copy.active().clips.len(), 2);
+        assert!(copy.active().clip(&a).unwrap().start.abs() < 1e-9);
+        assert!((copy.active().clip(&c).unwrap().start - length).abs() < 1e-9);
+        assert!((total - 2.0 * length).abs() < 1e-9);
+        // The project being edited is left as it was.
+        assert_eq!(ed.project().active().clips.len(), 3);
+        assert_eq!(ed.project().active().clip(&c).unwrap().start, 30.0);
+    }
 
     #[test]
     fn the_export_keeps_the_shape_and_estimates_the_size() {

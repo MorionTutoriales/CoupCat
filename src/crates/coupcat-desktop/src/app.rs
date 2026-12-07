@@ -224,6 +224,8 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     let mut export_pct = use_signal(|| 0.0_f64);
     let mut export_msg = use_signal(|| None::<String>);
     let export_options = use_signal(|| None::<export::Options>);
+    let export_only = use_signal(Vec::<String>::new);
+    let clip_menu = use_signal(|| None::<(f64, f64)>);
 
     // Background-removal (cutout) state.
     let mut cutout_job = use_signal(|| None::<cutout::Job>);
@@ -488,6 +490,8 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         export_pct,
         export_msg,
         export_options,
+        export_only,
+        clip_menu,
         cutout_job,
         cutting,
         cut_done,
@@ -565,6 +569,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
             }
             {timeline_panel(&c)}
             {crate::ui::highlights::panel(&c)}
+            {crate::ui::clip_menu::menu(&c)}
             {recorder_dialog(&c)}
         }
     }

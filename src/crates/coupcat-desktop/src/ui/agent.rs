@@ -147,7 +147,7 @@ fn export_tool(c: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
         _ => export::Quality::Medium,
     };
     let output = path.to_string_lossy().into_owned();
-    super::export_dialog::begin(c, output.clone(), options)?;
+    super::export_dialog::begin(c, output.clone(), options, &[])?;
     Ok(json!({ "started": true, "path": output }))
 }
 

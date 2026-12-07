@@ -2,6 +2,7 @@
 //
 //! The timeline: ruler, track headers, lanes, clips and the status bar.
 
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 
 use super::Ctx;
@@ -276,6 +277,7 @@ pub fn timeline_panel(c: &Ctx) -> Element {
     let mut dragging_fx = c.dragging_fx;
     let mut group = c.group;
     let mut band = c.band;
+    let mut clip_menu = c.clip_menu;
     let c_ctx = c.clone();
     let pps = (c.pps)();
     let snap_on = (c.snap)();
@@ -847,6 +849,15 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                                             move |e: MouseEvent| {
                                                 e.stop_propagation();
                                                 let now = selection::current(&ctx);
+                                                // The secondary button opens the menu: it keeps
+                                                // the selection and never starts a drag.
+                                                if e.trigger_button() == Some(MouseButton::Secondary) {
+                                                    if !now.contains(&cid) {
+                                                        selected.set(Some(cid.clone()));
+                                                        group.set(Vec::new());
+                                                    }
+                                                    return;
+                                                }
                                                 if e.modifiers().ctrl() || e.modifiers().shift() {
                                                     let (primary, ids) = selection::toggled(now, &cid);
                                                     selected.set(primary);
@@ -897,6 +908,12 @@ pub fn timeline_panel(c: &Ctx) -> Element {
                                                 style: "left: {left}px; width: {width}px;",
                                                 title: "{c.name}",
                                                 onmousedown: mk(DragMode::Move),
+                                                oncontextmenu: move |e: MouseEvent| {
+                                                    e.prevent_default();
+                                                    e.stop_propagation();
+                                                    let at = e.client_coordinates();
+                                                    clip_menu.set(Some((at.x, at.y)));
+                                                },
                                                 onmouseup: {
                                                     let cid = c.id.clone();
                                                     let ctx = c_ctx.clone();

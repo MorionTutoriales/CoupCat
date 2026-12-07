@@ -7,6 +7,7 @@ pub mod agent;
 pub mod banners;
 pub mod ctx;
 pub mod export_dialog;
+pub mod clip_menu;
 pub mod files;
 pub mod highlights;
 pub mod inspector;
