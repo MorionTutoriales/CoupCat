@@ -166,7 +166,7 @@ minutos.
 
    La carpeta de salida debe tener una ruta corta: con la habitual, la
    compilación de Vulkan falla en Windows por rutas demasiado largas. El
-   ejecutable queda en `D:\cc-gpuelease`.
+   ejecutable queda en `D:\cc-gpu\release`.
 
 3. Descarga `ggml-large-v3-turbo-q5_0.bin` (unos 570 MB) de
    [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) y ponlo
