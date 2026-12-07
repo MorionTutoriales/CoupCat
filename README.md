@@ -132,6 +132,16 @@ Con el botón **＋ Importar** o arrastrando vídeos, audios e imágenes desde e
 Explorador de Windows a cualquier parte de la ventana. Quedan en la librería; de
 ahí se arrastran a la línea de tiempo.
 
+## Momentos de una partida larga, con el agente
+
+Para buscar por lo que pasa y no solo por el volumen, pídele al agente algo como
+«busca los mejores momentos de esta partida: giros de la historia, tiradas
+épicas, cosas absurdas y risas, y propónmelos antes de recortar». El agente
+transcribe el audio en tu equipo (una sola vez por archivo; queda guardado en
+`%LOCALAPPDATA%\\CoupCat\\transcripciones`), lo lee por tramos y busca palabras.
+El texto que lee se envía al servicio del agente. La transcripción usa el modelo
+pequeño de voz: con un solo micrófono y varias personas habrá errores.
+
 ## Momentos destacados
 
 Para sacar lo mejor de una grabación de horas: selecciona el clip, pulsa **✨ Momentos** → **Buscar**, revisa la lista (cada fila lleva el cabezal a ese punto) y pulsa **Dejar** para quedarte solo con los marcados, uno tras otro. Ctrl+Z devuelve el clip entero.

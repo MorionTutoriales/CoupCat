@@ -35,6 +35,7 @@ mod shapes;
 mod stickers;
 mod system_audio;
 mod text;
+mod transcripts;
 mod thumbs;
 mod ui;
 
