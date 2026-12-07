@@ -17,6 +17,7 @@ mod editor;
 mod effects;
 mod export;
 mod fx_cards;
+mod highlights;
 mod mcp;
 mod mcp_tools;
 mod monitor;

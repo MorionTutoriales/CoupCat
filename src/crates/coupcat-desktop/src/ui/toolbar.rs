@@ -188,6 +188,15 @@ pub fn toolbar(c: &Ctx) -> Element {
             }
             span { class: "tb-sep" }
             button { class: "tool", onclick: on_add_text, title: "Añadir título en el cursor", "T Texto" }
+            button {
+                id: "btn-highlights", class: "tool", disabled: !has_chosen,
+                title: "Buscar los momentos más intensos del clip seleccionado",
+                onclick: {
+                    let ctx = c.clone();
+                    move |_| super::highlights::open(&ctx)
+                },
+                "✨ Momentos"
+            }
             span { class: "tb-sep" }
             button {
                 id: "btn-snap",

@@ -131,6 +131,10 @@ pub struct Ctx {
     /// Local time (`hh:mm:ss`) of the last save or autosave, for the top bar.
     pub saved_at: Signal<Option<String>>,
 
+    // ---- Highlights
+    /// The "Momentos" panel, while it is open.
+    pub highlights: Signal<Option<super::highlights::Panel>>,
+
     // ---- Agent mode (MCP)
     pub agent: super::agent::Agent,
 

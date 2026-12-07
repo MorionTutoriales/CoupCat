@@ -383,6 +383,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     let settings = use_signal(|| None::<crate::ui::settings::Draft>);
     let rec = use_recorder();
     let agent = crate::ui::agent::use_agent();
+    let highlights = use_signal(|| None::<crate::ui::highlights::Panel>);
     // True when the edit differs from the saved one. Recomputed only when the
     // timeline changes (not on every playback tick).
     let dirty = use_memo({
@@ -515,8 +516,10 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         res_search,
         rec,
         agent,
+        highlights,
     };
     crate::ui::agent::use_bridge(&c);
+    crate::ui::highlights::use_search(&c);
 
     use_shortcuts(&c);
 
@@ -561,6 +564,7 @@ if ((e.ctrlKey || e.metaKey) && !e.altKey) {
                 {inspector_panel(&c)}
             }
             {timeline_panel(&c)}
+            {crate::ui::highlights::panel(&c)}
             {recorder_dialog(&c)}
         }
     }
