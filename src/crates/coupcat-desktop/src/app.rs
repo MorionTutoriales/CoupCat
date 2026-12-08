@@ -82,6 +82,36 @@ pub fn app() -> Element {
             });"#,
         );
     });
+    // Dragging with the middle button pans the timeline. Listened for in the
+    // capture phase, so that no clip, lane or ruler takes it for its own.
+    use_future(|| async move {
+        let _ = dioxus::document::eval(
+            r#"var pan = null;
+            function end() { pan = null; document.documentElement.classList.remove('panning'); }
+            window.addEventListener('mousedown', function(e){
+                if (e.button !== 1 || !e.target.closest) return;
+                if (!e.target.closest('.tl-scroll, .tl-heads')) return;
+                var s = document.querySelector('.tl-scroll');
+                if (!s) return;
+                e.preventDefault(); e.stopPropagation();
+                pan = { s: s, x: e.clientX + s.scrollLeft, y: e.clientY + s.scrollTop };
+                document.documentElement.classList.add('panning');
+            }, true);
+            window.addEventListener('mousemove', function(e){
+                if (!pan) return;
+                if (!(e.buttons & 4)) return end();
+                e.stopPropagation();
+                pan.s.scrollLeft = pan.x - e.clientX;
+                pan.s.scrollTop = pan.y - e.clientY;
+            }, true);
+            window.addEventListener('mouseup', function(e){
+                if (!pan || e.button !== 1) return;
+                e.stopPropagation();
+                end();
+            }, true);
+            window.addEventListener('blur', end);"#,
+        );
+    });
     // Ctrl + wheel over the timeline zooms it around the cursor. Done in script
     // so the page's own zoom can be refused; the scale lives here.
     use_future(move || async move {
