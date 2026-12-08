@@ -360,6 +360,19 @@ pub fn keep(
     Ok((end - start - removed, kept.len()))
 }
 
+/// A moment an agent proposes (#79), in timeline seconds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Proposal {
+    pub start: f64,
+    pub end: f64,
+    pub title: String,
+    pub category: String,
+    /// How much it matters to the story and how much it moves, 1 to 5.
+    pub story: Option<u8>,
+    pub emotion: Option<u8>,
+    pub why: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

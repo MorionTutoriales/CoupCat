@@ -599,6 +599,9 @@
     .hl-list { flex: 1; min-height: 0; overflow-y: auto; }
     .hl-item { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
     .hl-go { flex: 1; text-align: left; height: 28px; }
+    .hl-entry { margin-bottom: 8px; }
+    .hl-title { font-size: 13px; font-weight: 600; }
+    .hl-tags, .hl-why { font-size: 11px; color: var(--muted); }
     .hl-score { font-size: 11px; color: var(--muted); width: 36px; text-align: right; }
     .fit-row { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12px; }
     .fit-row > span { flex: 1; color: var(--muted); }
