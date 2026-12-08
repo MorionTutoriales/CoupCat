@@ -13,7 +13,7 @@ use base64::Engine as _;
 use concat_project::{Command, Editor};
 use serde_json::{Value, json};
 
-use crate::{captions, editor, highlights, monitor, stickers, text};
+use crate::{captions, editor, highlights, monitor, stickers, text, transcripts};
 
 /// The files an agent may import, by extension.
 const MEDIA: &[&str] = &[
@@ -98,9 +98,15 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "transcribe",
-            "The words spoken in a clip, with timeline times. A long clip may answer status \"working\": call again for the result.",
-            json!({ "clip_id": string("A video or audio clip."), "words": { "type": "boolean", "description": "One segment per word, to find filler words. Word times are approximate." } }),
+            "The words spoken in a clip, as lines of \"start-end text\" in timeline seconds. Transcribed once per file and saved. Hours of talk answer status \"working\" with what is done so far: call again. Long transcripts come in pages: call with from = next_from.",
+            json!({ "clip_id": string("A video or audio clip."), "from": number("Read from this timeline second."), "to": number("Read up to this one."), "language": string("Spoken language code, \"es\" by default; \"auto\" to detect."), "stop": { "type": "boolean", "description": "Stop the transcription under way; what is done is kept." }, "words": { "type": "boolean", "description": "Instead, one segment per word, to find filler words, for clips up to 15 minutes. Word times are approximate." } }),
             &["clip_id"],
+        ),
+        tool(
+            "search_transcript",
+            "The lines of a transcribed clip that say any of these words or phrases, ignoring case and accents. Run transcribe first.",
+            json!({ "clip_id": string("The clip."), "terms": { "type": "array", "items": { "type": "string" } }, "language": string("The one it was transcribed in, \"es\" by default.") }),
+            &["clip_id", "terms"],
         ),
         tool(
             "detect_silences",
@@ -313,7 +319,9 @@ pub type Task = Box<dyn FnOnce() -> Result<Value, String> + Send>;
 pub fn slow(ed: &Editor, name: &str, args: &Value) -> Option<Result<Task, String>> {
     match name {
         "get_frame" => Some(frame(ed, args)),
-        "transcribe" => Some(transcribe(ed, args)),
+        "transcribe" if args["words"].as_bool() == Some(true) => Some(transcribe_words(ed, args)),
+        "transcribe" => Some(read_transcript(ed, args)),
+        "search_transcript" => Some(search_transcript(ed, args)),
         "detect_silences" => Some(detect(ed, args)),
         "find_highlights" => Some(find_highlights(ed, args)),
         _ => None,
@@ -600,7 +608,35 @@ fn find_highlights(ed: &Editor, args: &Value) -> Result<Task, String> {
     }))
 }
 
-fn transcribe(ed: &Editor, args: &Value) -> Result<Task, String> {
+/// About how much transcript one answer carries.
+const PAGE: usize = 12_000;
+const MAX_MATCHES: usize = 60;
+
+/// A clip's transcript as it stands, in timeline seconds.
+fn lines_of(path: &str, language: &str, clip: (f64, f64, f64, f64)) -> Vec<transcripts::Line> {
+    let (start, duration, speed, source) = clip;
+    let end = source + duration * speed;
+    let heard: Vec<transcripts::Line> = transcripts::load(path, language)
+        .lines
+        .into_iter()
+        .filter(|l| l.end > source && l.start < end)
+        .map(|l| {
+            let (from, to) = on_timeline(start, duration, speed, l.start - source, l.end - source);
+            transcripts::Line {
+                start: from,
+                end: to,
+                text: l.text,
+            }
+        })
+        .collect();
+    transcripts::gather(&heard)
+}
+
+fn language_arg(args: &Value) -> String {
+    args["language"].as_str().unwrap_or("es").to_lowercase()
+}
+
+fn read_transcript(ed: &Editor, args: &Value) -> Result<Task, String> {
     let Heard {
         path,
         start,
@@ -608,7 +644,97 @@ fn transcribe(ed: &Editor, args: &Value) -> Result<Task, String> {
         speed,
         source,
     } = heard(ed, args)?;
-    let words = args["words"].as_bool().unwrap_or(false);
+    let language = language_arg(args);
+    if language != "auto" && whisper_rs::get_lang_id(&language).is_none() {
+        return Err(format!("No conozco el idioma «{language}»."));
+    }
+    let from = seconds(args, "from")?;
+    let to = seconds(args, "to")?;
+    let stop = args["stop"].as_bool() == Some(true);
+    Ok(Box::new(move || {
+        if stop {
+            transcripts::cancel();
+            return Ok(json!({ "status": "stopped" }));
+        }
+        let end = source + duration * speed;
+        transcripts::start(&path, &language, source, end)?;
+        // Reading a page does not wait for the rest.
+        let asked = Instant::now();
+        while from.is_none() && asked.elapsed() < PATIENCE {
+            if !transcripts::status(&path, &language).is_some_and(|s| s.active) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let status = transcripts::status(&path, &language);
+        if let Some(why) = status.as_ref().and_then(|s| s.error.clone()) {
+            // `start` hands the failure out once and forgets it.
+            transcripts::start(&path, &language, source, end)?;
+            return Err(why);
+        }
+        let covered = transcripts::load(&path, &language).covered;
+        let left = transcripts::missing(&covered, source, end);
+        let unheard: f64 = left.iter().map(|(a, b)| b - a).sum();
+        let lines = lines_of(&path, &language, (start, duration, speed, source));
+        let (text, next) = transcripts::page(
+            &lines,
+            from.unwrap_or(start),
+            to.unwrap_or(start + duration),
+            PAGE,
+        );
+        let active = status.as_ref().is_some_and(|s| s.active);
+        let mut answer = json!({
+            "status": if left.is_empty() { "done" } else if active { "working" } else { "incomplete" },
+            "percent": (100.0 * (1.0 - unheard / (end - source).max(0.001))).floor(),
+            "text": text,
+            "next_from": next,
+        });
+        if let Some(seconds) = status.filter(|s| s.active).and_then(|s| s.left()) {
+            answer["minutes_left"] = json!((seconds / 60.0).ceil());
+        }
+        Ok(answer)
+    }))
+}
+
+fn search_transcript(ed: &Editor, args: &Value) -> Result<Task, String> {
+    let Heard {
+        path,
+        start,
+        duration,
+        speed,
+        source,
+    } = heard(ed, args)?;
+    let language = language_arg(args);
+    let terms: Vec<String> = args["terms"]
+        .as_array()
+        .ok_or("Falta la lista «terms».")?
+        .iter()
+        .filter_map(|t| t.as_str().map(str::to_string))
+        .collect();
+    Ok(Box::new(move || {
+        let covered = transcripts::load(&path, &language).covered;
+        if covered.is_empty() {
+            return Err("Todavía no hay transcripción: usa transcribe primero.".to_string());
+        }
+        let lines = lines_of(&path, &language, (start, duration, speed, source));
+        let (text, total) = transcripts::search(&lines, &terms, MAX_MATCHES);
+        let complete = transcripts::missing(&covered, source, source + duration * speed).is_empty();
+        Ok(json!({ "matches": total, "text": text, "complete": complete }))
+    }))
+}
+
+fn transcribe_words(ed: &Editor, args: &Value) -> Result<Task, String> {
+    let Heard {
+        path,
+        start,
+        duration,
+        speed,
+        source,
+    } = heard(ed, args)?;
+    if duration * speed > 900.0 {
+        return Err("Palabra por palabra solo en clips de hasta 15 minutos.".to_string());
+    }
+    let words = true;
     if !captions::model_ready() {
         return Err("Falta el modelo de voz (ggml-base.bin) junto al ejecutable.".to_string());
     }

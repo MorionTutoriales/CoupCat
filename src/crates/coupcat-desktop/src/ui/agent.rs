@@ -108,6 +108,7 @@ fn renew_key(agent: Agent) {
     let mut live = agent.live;
     let was_on = live.peek().is_some();
     live.set(None);
+    crate::transcripts::cancel();
     let _ = save(&new_key(), &(agent.folder)());
     if was_on {
         turn_on(agent);
@@ -258,6 +259,7 @@ pub fn dialog(c: &Ctx) -> Element {
                                 turn_on(agent);
                             } else {
                                 live.set(None);
+                                crate::transcripts::cancel();
                             }
                         },
                     }
