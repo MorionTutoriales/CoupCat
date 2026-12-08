@@ -148,6 +148,33 @@ Para sacar lo mejor de una grabación de horas: selecciona el clip, pulsa **✨ 
 
 Busca por el sonido: tramos que suben sobre lo habitual y se mantienen, como las risas de una mesa. No distingue una risa de otro ruido. Todo se hace en tu equipo. Un agente puede pedir lo mismo con el modo MCP.
 
+## Voz con la tarjeta gráfica (opcional)
+
+La transcripción larga que usa el agente puede hacerse en la tarjeta gráfica y
+con un modelo bastante más preciso. En una RTX 4070 de portátil, 5 minutos de una
+partida tardaron 27 segundos; con el mismo modelo solo en el procesador, casi 18
+minutos.
+
+1. Instala Vulkan SDK (`winget install KhronosGroup.VulkanSDK`).
+2. En el *shell* de desarrollador de Visual Studio, dentro de `src`:
+
+   ```powershell
+   $env:CMAKE_GENERATOR = "Ninja"
+   $env:CARGO_TARGET_DIR = "D:\cc-gpu"
+   cargo build --release -p coupcat-desktop --features gpu
+   ```
+
+   La carpeta de salida debe tener una ruta corta: con la habitual, la
+   compilación de Vulkan falla en Windows por rutas demasiado largas. El
+   ejecutable queda en `D:\cc-gpu\release`.
+
+3. Descarga `ggml-large-v3-turbo-q5_0.bin` (unos 570 MB) de
+   [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) y ponlo
+   junto a `coupcat.exe`.
+
+Sin ese archivo, o sin tarjeta, se usa `ggml-base.bin` como siempre. La versión
+compilada con `gpu` necesita el controlador de la tarjeta (Vulkan) para abrir.
+
 ## Compilar en Windows
 
 Compila con la **cadena de herramientas MSVC**, desde una *Developer Shell* de Visual

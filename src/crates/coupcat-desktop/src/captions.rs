@@ -31,6 +31,49 @@ pub fn model_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("ggml-base.bin"))
 }
 
+/// The graphics card the voice is recognised on, numbered as whisper.cpp does.
+/// None without the `gpu` feature or without a card.
+pub fn card() -> Option<i32> {
+    #[cfg(feature = "gpu")]
+    {
+        use whisper_rs_sys as ggml;
+        // SAFETY: the index stays below the count, and the devices ggml lists
+        // live as long as the program.
+        let dedicated: Vec<bool> = unsafe {
+            (0..ggml::ggml_backend_dev_count())
+                .map(|i| ggml::ggml_backend_dev_type(ggml::ggml_backend_dev_get(i)))
+                .filter_map(|kind| match kind {
+                    ggml::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU => Some(true),
+                    ggml::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU => Some(false),
+                    _ => None,
+                })
+                .collect()
+        };
+        pick(&dedicated)
+    }
+    #[cfg(not(feature = "gpu"))]
+    None
+}
+
+/// The first dedicated card, or the integrated one if there is no other. A
+/// laptop often lists the integrated one first, several times slower.
+#[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+fn pick(dedicated: &[bool]) -> Option<i32> {
+    if dedicated.is_empty() {
+        return None;
+    }
+    Some(dedicated.iter().position(|d| *d).unwrap_or(0) as i32)
+}
+
+/// How a voice model is loaded.
+pub fn context_params() -> WhisperContextParameters<'static> {
+    let mut params = WhisperContextParameters::default();
+    if let Some(card) = card() {
+        params.gpu_device(card);
+    }
+    params
+}
+
 /// Whether the model is present (the button is hidden otherwise).
 pub fn model_ready() -> bool {
     model_path().exists()
@@ -111,7 +154,7 @@ fn run(
     }
 
     set_stage(shared, "transcribiendo");
-    let ctx = WhisperContext::new_with_params(&model, WhisperContextParameters::default())
+    let ctx = WhisperContext::new_with_params(&model, context_params())
         .map_err(|e| format!("Modelo: {e}"))?;
     let mut state = ctx.create_state().map_err(|e| format!("Whisper: {e}"))?;
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
@@ -158,5 +201,17 @@ fn run(
 fn set_stage(shared: &Arc<Mutex<Progress>>, stage: &str) {
     if let Ok(mut p) = shared.lock() {
         p.stage = stage.to_string();
+    }
+}
+
+#[cfg(test)]
+mod card_tests {
+    use super::pick;
+
+    #[test]
+    fn a_dedicated_card_wins_over_the_integrated_one() {
+        assert_eq!(pick(&[false, true]), Some(1));
+        assert_eq!(pick(&[false]), Some(0));
+        assert_eq!(pick(&[]), None);
     }
 }
