@@ -158,6 +158,16 @@ fn run(c: &Ctx, call: mcp::Call) {
         let _ = call.reply.send(result);
         return;
     }
+    if call.name == "propose_moments" {
+        let proposed = mcp_tools::proposals(&c.project.borrow(), &call.args);
+        let result = proposed.and_then(|(clip, moments)| {
+            let shown = moments.len();
+            super::highlights::show(c, &clip, moments)?;
+            Ok(json!({ "shown": shown, "note": "The user chooses in CoupCat; nothing was changed." }))
+        });
+        let _ = call.reply.send(result);
+        return;
+    }
     let slow = mcp_tools::slow(&c.project.borrow(), &call.name, &call.args);
     match slow {
         Some(Ok(task)) => {
@@ -214,6 +224,16 @@ pub fn use_bridge(c: &Ctx) {
         }
     });
 }
+
+/// A request that gets moments with both story and emotion (#79).
+const ASK_MOMENTS: &str = "Busca los mejores momentos de mi partida en CoupCat. \
+Primero transcribe el clip entero y espera a que termine. Luego cruza dos fuentes: \
+1) las reacciones fuertes de find_highlights, leyendo lo que se dijo antes para entender qué las provocó; \
+2) las hazañas, tiradas decisivas, chistes, absurdos y giros de la historia que encuentres en el texto, mirando si hay reacción. \
+Cada momento debe empezar donde se plantea la situación y terminar después de la reacción. \
+Puntúa de 1 a 5 el sentido narrativo y la emoción y quédate con los que tengan 3 o más en ambos. \
+Envíamelos con propose_moments, con título, categoría y por qué. \
+No recortes la línea de tiempo ni generes archivos: yo elijo en CoupCat.";
 
 /// Copy, and say what happened.
 fn copy(agent: Agent, what: &str, text: &str) {
@@ -301,6 +321,14 @@ pub fn dialog(c: &Ctx) -> Element {
                             class: "tool",
                             onclick: move |_| copy(agent, "configuración para Codex", &codex),
                             "Copiar para config.toml"
+                        }
+                    }
+                    div { class: "rec-row",
+                        span { "Momentos" }
+                        button {
+                            id: "agent-copy-moments", class: "tool",
+                            onclick: move |_| copy(agent, "pedido de momentos; pégalo en tu agente", ASK_MOMENTS),
+                            "Copiar pedido"
                         }
                     }
                     if let Some((ok, message)) = (agent.notice)() {

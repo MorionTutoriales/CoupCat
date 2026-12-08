@@ -32,8 +32,25 @@ pub struct Scope<'a> {
     pub names: &'a HashMap<String, String>,
 }
 
+/// What a tool may do to the project, so that an agent's own review can tell
+/// looking from changing. Nothing here reaches beyond this computer.
+fn hints(name: &str) -> Value {
+    let reads = matches!(
+        name,
+        "get_project" | "list_files" | "get_frame" | "search_transcript" | "detect_silences"
+            | "find_highlights" | "export_status" | "list_stickers"
+    );
+    // These take something away, even if undo brings it back.
+    let removes = matches!(
+        name,
+        "delete_clips" | "trim_clip" | "remove_ranges" | "keep_ranges" | "undo" | "redo"
+    );
+    json!({ "readOnlyHint": reads, "destructiveHint": removes, "openWorldHint": false })
+}
+
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({
+        "annotations": hints(name),
         "name": name,
         "description": description,
         "inputSchema": { "type": "object", "properties": properties, "required": required },
@@ -122,9 +139,23 @@ pub fn list() -> Vec<Value> {
         ),
         tool(
             "find_highlights",
-            "The liveliest moments of a clip by loudness (laughs, shouting), in timeline times. It cannot tell a laugh from other noise: check them with transcribe or get_frame. Hours of sound may answer status \"working\": call again.",
-            json!({ "clip_id": string("A video or audio clip."), "count": { "type": "integer", "description": "How many, 12 by default." }, "before": number("Seconds kept before each reaction, 12 by default."), "after": number("Seconds kept after, 4 by default.") }),
+            "The liveliest moments of a clip by loudness (laughs, shouting), in timeline times. It cannot tell a laugh from other noise: check them with transcribe or get_frame. Once the clip is transcribed, up to 20 moments also carry \"said\": what was spoken from a minute before to just after, to judge what caused the reaction. Hours of sound may answer status \"working\": call again.",
+            json!({ "clip_id": string("A video or audio clip."), "language": string("The one it was transcribed in, \"es\" by default."), "count": { "type": "integer", "description": "How many, 12 by default." }, "before": number("Seconds kept before each reaction, 12 by default."), "after": number("Seconds kept after, 4 by default.") }),
             &["clip_id"],
+        ),
+        tool(
+            "propose_moments",
+            "Show your chosen moments to the user in CoupCat, who picks which to keep. Changes nothing in the project. A new list replaces the last one.",
+            json!({ "clip_id": string("The clip."), "moments": { "type": "array", "items": { "type": "object", "properties": {
+                "start": { "type": "number", "description": "Timeline seconds, where the situation is set up." },
+                "end": { "type": "number", "description": "After the reaction." },
+                "title": { "type": "string", "description": "A few words, in the user's language." },
+                "category": { "type": "string", "description": "Such as heroic feat, joke, absurd, plot twist; in the user's language." },
+                "story": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Narrative sense." },
+                "emotion": { "type": "integer", "minimum": 1, "maximum": 5, "description": "Emotional impact." },
+                "why": { "type": "string", "description": "One sentence." }
+            }, "required": ["start", "end", "title"] } } }),
+            &["clip_id", "moments"],
         ),
         tool(
             "keep_ranges",
@@ -572,6 +603,7 @@ fn find_highlights(ed: &Editor, args: &Value) -> Result<Task, String> {
     }
     .tidy();
     let key = format!("{path}|{source:.3}|{:.3}|{wanted:?}", duration * speed);
+    let (language, spoken) = (language_arg(args), path.clone());
     Ok(Box::new(move || {
         let job = SEARCHES
             .lock()
@@ -591,7 +623,8 @@ fn find_highlights(ed: &Editor, args: &Value) -> Result<Task, String> {
                             json!({ "start": from, "end": to, "score": m.score })
                         })
                         .collect();
-                    return Ok(json!({ "status": "done", "moments": moments }));
+                    let lines = lines_of(&spoken, &language, (start, duration, speed, source));
+                    return Ok(with_speech(moments, &lines));
                 }
                 Some(Err(why)) => {
                     if let Ok(mut searches) = SEARCHES.lock() {
@@ -606,6 +639,74 @@ fn find_highlights(ed: &Editor, args: &Value) -> Result<Task, String> {
             }
         }
     }))
+}
+
+/// How many moments carry their speech, how far around, and how much of it.
+const SPOKEN: usize = 20;
+const SAID_BEFORE: f64 = 60.0;
+const SAID_AFTER: f64 = 20.0;
+const SAID: usize = 2_500;
+
+fn with_speech(mut moments: Vec<Value>, lines: &[transcripts::Line]) -> Value {
+    for m in moments.iter_mut().take(SPOKEN) {
+        let (Some(from), Some(to)) = (m["start"].as_f64(), m["end"].as_f64()) else {
+            continue;
+        };
+        let (text, _) = transcripts::page(lines, from - SAID_BEFORE, to + SAID_AFTER, SAID);
+        if !text.is_empty() {
+            m["said"] = json!(text);
+        }
+    }
+    let mut answer = json!({ "status": "done", "moments": moments });
+    if lines.is_empty() {
+        answer["note"] = json!("Not transcribed yet: run transcribe to get what was said around each.");
+    }
+    answer
+}
+
+const MAX_PROPOSALS: usize = 50;
+
+/// The clip and the moments of a `propose_moments` call, checked.
+pub fn proposals(ed: &Editor, args: &Value) -> Result<(String, Vec<highlights::Proposal>), String> {
+    let id = text_arg(args, "clip_id")?;
+    let clip = heard(ed, args)?;
+    let end = clip.start + clip.duration;
+    let list = args["moments"]
+        .as_array()
+        .filter(|l| !l.is_empty())
+        .ok_or("Falta la lista «moments».")?;
+    if list.len() > MAX_PROPOSALS {
+        return Err(format!("Como mucho {MAX_PROPOSALS} momentos."));
+    }
+    let mut moments = Vec::new();
+    for m in list {
+        let (from, to) = (needed(m, "start")?, needed(m, "end")?);
+        if from < clip.start - 0.5 || to > end + 0.5 || to - from < 0.5 {
+            return Err(format!(
+                "El momento {from:.1}-{to:.1} no cabe en el clip ({:.1}-{end:.1}).",
+                clip.start
+            ));
+        }
+        let words = |key: &str, most: usize| -> String {
+            m[key].as_str().unwrap_or_default().trim().chars().take(most).collect()
+        };
+        let mark = |key: &str| m[key].as_u64().map(|n| n.clamp(1, 5) as u8);
+        let title = words("title", 80);
+        if title.is_empty() {
+            return Err("Cada momento necesita «title».".to_string());
+        }
+        moments.push(highlights::Proposal {
+            start: from.max(clip.start),
+            end: to.min(end),
+            title,
+            category: words("category", 40),
+            story: mark("story"),
+            emotion: mark("emotion"),
+            why: words("why", 300),
+        });
+    }
+    moments.sort_by(|a, b| a.start.total_cmp(&b.start));
+    Ok((id.to_string(), moments))
 }
 
 /// About how much transcript one answer carries.
@@ -975,6 +1076,26 @@ pub fn call(ed: &mut Editor, scope: &Scope, name: &str, args: &Value) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_tool_says_whether_it_changes_things() {
+        for tool in list() {
+            assert!(tool["annotations"]["readOnlyHint"].is_boolean(), "{}", tool["name"]);
+        }
+        assert_eq!(hints("keep_ranges")["destructiveHint"], true);
+        assert_eq!(hints("propose_moments")["destructiveHint"], false);
+        assert_eq!(hints("find_highlights")["readOnlyHint"], true);
+    }
+
+    #[test]
+    fn each_reaction_carries_what_was_said_around_it() {
+        let line = |start, text: &str| transcripts::Line { start, end: start + 5.0, text: text.into() };
+        let lines = [line(10.0, "lejos"), line(80.0, "tiro el dado"), line(130.0, "muy tarde")];
+        let moments = vec![json!({ "start": 90.0, "end": 100.0, "score": 100 })];
+        let said = with_speech(moments.clone(), &lines)["moments"][0]["said"].to_string();
+        assert!(said.contains("tiro el dado") && !said.contains("lejos") && !said.contains("tarde"));
+        assert!(with_speech(moments, &[])["note"].is_string());
+    }
 
     fn run(ed: &mut Editor, locked: &HashSet<String>, name: &str, args: Value) -> Result<Value, String> {
         let scope = Scope {

@@ -134,13 +134,17 @@ ahí se arrastran a la línea de tiempo.
 
 ## Momentos de una partida larga, con el agente
 
-Para buscar por lo que pasa y no solo por el volumen, pídele al agente algo como
-«busca los mejores momentos de esta partida: giros de la historia, tiradas
-épicas, cosas absurdas y risas, y propónmelos antes de recortar». El agente
-transcribe el audio en tu equipo (una sola vez por archivo; queda guardado en
-`%LOCALAPPDATA%\\CoupCat\\transcripciones`), lo lee por tramos y busca palabras.
-El texto que lee se envía al servicio del agente. La transcripción usa el modelo
-pequeño de voz: con un solo micrófono y varias personas habrá errores.
+Activa el modo agente, pulsa **Copiar pedido** en la fila *Momentos* y pégalo en
+tu agente. El agente transcribe el audio en tu equipo, cruza las reacciones
+fuertes con lo que se dijo alrededor y te envía sus propuestas al panel de
+momentos, con título, categoría y puntuación de historia y emoción. Nada cambia
+en la línea de tiempo hasta que marques las que quieras y pulses **Dejar**
+(Ctrl+Z devuelve el clip entero).
+
+La transcripción se hace una sola vez por archivo y queda en
+`%LOCALAPPDATA%\CoupCat\transcripciones`. El texto que lee el agente se envía a su
+servicio. Con un solo micrófono y varias personas habrá errores, menos con la
+opción de tarjeta gráfica descrita más abajo.
 
 ## Momentos destacados
 

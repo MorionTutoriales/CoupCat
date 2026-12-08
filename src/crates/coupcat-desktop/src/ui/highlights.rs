@@ -3,6 +3,7 @@
 //! The "Momentos" panel (#71): search a long clip for its liveliest moments,
 //! look at them, and leave the chosen ones on the timeline. It sits beside the
 //! editor rather than over it, so that the player can be used while choosing.
+//! An agent's proposals (#79) are listed in the same panel.
 
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use dioxus::prelude::*;
 
 use super::Ctx;
 use crate::editor;
-use crate::highlights::{self, Job, Wanted};
+use crate::highlights::{self, Job, Proposal, Wanted};
 use crate::monitor::{self, Cmd};
 
 /// The clip being searched, as it was when the panel opened.
@@ -24,14 +25,28 @@ struct Target {
     speed: f64,
 }
 
+/// One moment of the list, in timeline seconds.
+#[derive(Clone)]
+struct Row {
+    from: f64,
+    to: f64,
+    chosen: bool,
+    /// Loudness against the loudest, for a search.
+    score: u32,
+    /// What the agent said of it, for a proposal.
+    note: Option<Proposal>,
+}
+
 #[derive(Clone)]
 pub struct Panel {
     target: Target,
     wanted: Wanted,
     job: Option<Job>,
     percent: f64,
-    /// `(from, to, score, chosen)` in timeline seconds; None before a search.
-    found: Option<Vec<(f64, f64, u32, bool)>>,
+    /// None before a search.
+    found: Option<Vec<Row>>,
+    /// The list is an agent's: there is nothing to search.
+    proposed: bool,
     error: Option<String>,
 }
 
@@ -70,10 +85,39 @@ pub fn open(c: &Ctx) {
             job: None,
             percent: 0.0,
             found: None,
+            proposed: false,
             error: None,
         })),
         Err(why) => error.set(Some(why)),
     }
+}
+
+/// Open the panel with an agent's moments. Nothing changes until the person
+/// says so.
+pub fn show(c: &Ctx, clip: &str, moments: Vec<Proposal>) -> Result<(), String> {
+    let target = target(c, clip)?;
+    close(c);
+    let found = moments
+        .into_iter()
+        .map(|m| Row {
+            from: m.start,
+            to: m.end,
+            chosen: true,
+            score: 0,
+            note: Some(m),
+        })
+        .collect();
+    let mut panel = c.highlights;
+    panel.set(Some(Panel {
+        target,
+        wanted: Wanted::default(),
+        job: None,
+        percent: 0.0,
+        found: Some(found),
+        proposed: true,
+        error: None,
+    }));
+    Ok(())
 }
 
 fn close(c: &Ctx) {
@@ -126,7 +170,13 @@ pub fn use_search(c: &Ctx) {
                         p.found = Some(
                             moments
                                 .iter()
-                                .map(|m| (place(m.start), place(m.end), m.score, true))
+                                .map(|m| Row {
+                                    from: place(m.start),
+                                    to: place(m.end),
+                                    chosen: true,
+                                    score: m.score,
+                                    note: None,
+                                })
                                 .collect(),
                         );
                     }
@@ -147,8 +197,8 @@ fn apply(c: &Ctx) {
         .found
         .iter()
         .flatten()
-        .filter(|f| f.3)
-        .map(|f| (f.0, f.1))
+        .filter(|f| f.chosen)
+        .map(|f| (f.from, f.to))
         .collect();
     // The times mean nothing if the clip was edited since the search.
     let result = if target(c, &p.target.clip).ok().as_ref() != Some(&p.target) {
@@ -184,6 +234,19 @@ fn apply(c: &Ctx) {
     }
 }
 
+/// "Broma · historia 4 · emoción 5", with what there is.
+fn tags(m: &Proposal) -> String {
+    [
+        (!m.category.is_empty()).then(|| m.category.clone()),
+        m.story.map(|n| format!("historia {n}/5")),
+        m.emotion.map(|n| format!("emoción {n}/5")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
+
 pub fn panel(c: &Ctx) -> Element {
     let mut state = c.highlights;
     let Some(p) = state() else {
@@ -191,8 +254,8 @@ pub fn panel(c: &Ctx) -> Element {
     };
     let busy = p.job.is_some();
     let found = p.found.clone().unwrap_or_default();
-    let chosen = found.iter().filter(|f| f.3).count();
-    let total = monitor::fmt_time(found.iter().filter(|f| f.3).map(|f| f.1 - f.0).sum());
+    let chosen = found.iter().filter(|f| f.chosen).count();
+    let total = monitor::fmt_time(found.iter().filter(|f| f.chosen).map(|f| f.to - f.from).sum());
 
     // Change one of the numbers typed above the list.
     let mut edit = move |f: &dyn Fn(&mut Wanted)| {
@@ -204,53 +267,60 @@ pub fn panel(c: &Ctx) -> Element {
 
     rsx! {
         div { class: "hl-panel", id: "hl-panel",
-            div { class: "modal-title", "Momentos destacados" }
-            p { class: "modal-text",
-                "Busca donde el sonido sube y se mantiene (risas, gritos, emoción). Revisa la lista: no distingue una risa de otro ruido."
-            }
-            label { class: "rec-row",
-                span { "Cuántos" }
-                input {
-                    id: "hl-count", class: "fx-select set-num", r#type: "number", min: "1", max: "100",
-                    value: "{p.wanted.count}",
-                    onchange: move |e: FormEvent| {
-                        if let Ok(v) = e.value().parse::<usize>() {
-                            edit(&|w| w.count = v);
-                        }
-                    },
+            if p.proposed {
+                div { class: "modal-title", "Momentos propuestos" }
+                p { class: "modal-text",
+                    "Los eligió tu agente. Revisa cada uno y marca los que quieras: nada cambia hasta que pulses Dejar."
                 }
-            }
-            label { class: "rec-row",
-                span { "Seg. antes" }
-                input {
-                    id: "hl-before", class: "fx-select set-num", r#type: "number", min: "0", max: "120",
-                    value: "{p.wanted.before}",
-                    onchange: move |e: FormEvent| {
-                        if let Ok(v) = e.value().parse::<f64>() {
-                            edit(&|w| w.before = v);
-                        }
-                    },
+            } else {
+                div { class: "modal-title", "Momentos destacados" }
+                p { class: "modal-text",
+                    "Busca donde el sonido sube y se mantiene (risas, gritos, emoción). Revisa la lista: no distingue una risa de otro ruido."
                 }
-            }
-            label { class: "rec-row",
-                span { "Seg. después" }
-                input {
-                    id: "hl-after", class: "fx-select set-num", r#type: "number", min: "0", max: "120",
-                    value: "{p.wanted.after}",
-                    onchange: move |e: FormEvent| {
-                        if let Ok(v) = e.value().parse::<f64>() {
-                            edit(&|w| w.after = v);
-                        }
-                    },
+                label { class: "rec-row",
+                    span { "Cuántos" }
+                    input {
+                        id: "hl-count", class: "fx-select set-num", r#type: "number", min: "1", max: "100",
+                        value: "{p.wanted.count}",
+                        onchange: move |e: FormEvent| {
+                            if let Ok(v) = e.value().parse::<usize>() {
+                                edit(&|w| w.count = v);
+                            }
+                        },
+                    }
                 }
-            }
-            button {
-                id: "hl-search", class: "export-btn", disabled: busy,
-                onclick: {
-                    let c = c.clone();
-                    move |_| search(&c)
-                },
-                if busy { "Analizando… {p.percent:.0}%" } else { "Buscar" }
+                label { class: "rec-row",
+                    span { "Seg. antes" }
+                    input {
+                        id: "hl-before", class: "fx-select set-num", r#type: "number", min: "0", max: "120",
+                        value: "{p.wanted.before}",
+                        onchange: move |e: FormEvent| {
+                            if let Ok(v) = e.value().parse::<f64>() {
+                                edit(&|w| w.before = v);
+                            }
+                        },
+                    }
+                }
+                label { class: "rec-row",
+                    span { "Seg. después" }
+                    input {
+                        id: "hl-after", class: "fx-select set-num", r#type: "number", min: "0", max: "120",
+                        value: "{p.wanted.after}",
+                        onchange: move |e: FormEvent| {
+                            if let Ok(v) = e.value().parse::<f64>() {
+                                edit(&|w| w.after = v);
+                            }
+                        },
+                    }
+                }
+                button {
+                    id: "hl-search", class: "export-btn", disabled: busy,
+                    onclick: {
+                        let c = c.clone();
+                        move |_| search(&c)
+                    },
+                    if busy { "Analizando… {p.percent:.0}%" } else { "Buscar" }
+                }
             }
             if let Some(why) = p.error.clone() {
                 div { class: "modal-text rec-error", "{why}" }
@@ -259,25 +329,37 @@ pub fn panel(c: &Ctx) -> Element {
                 div { class: "modal-text", "Ningún momento destaca sobre el resto." }
             }
             div { class: "hl-list",
-                for (i, (from, to, score, on)) in found.iter().copied().enumerate() {
-                    div { key: "{i}", class: "hl-item",
-                        input {
-                            r#type: "checkbox", checked: on,
-                            onchange: move |e: FormEvent| {
-                                if let Some(f) = state.write().as_mut().and_then(|p| p.found.as_mut()) {
-                                    f[i].3 = e.checked();
-                                }
-                            },
+                for (i, row) in found.iter().cloned().enumerate() {
+                    div { key: "{i}", class: "hl-entry",
+                        div { class: "hl-item",
+                            input {
+                                r#type: "checkbox", checked: row.chosen,
+                                onchange: move |e: FormEvent| {
+                                    if let Some(f) = state.write().as_mut().and_then(|p| p.found.as_mut()) {
+                                        f[i].chosen = e.checked();
+                                    }
+                                },
+                            }
+                            button {
+                                class: "tool hl-go", title: "Llevar el cabezal a este momento",
+                                onclick: {
+                                    let monitor = c.monitor.clone();
+                                    let from = row.from;
+                                    move |_| monitor.send(Cmd::Seek(from))
+                                },
+                                "{monitor::fmt_time(row.from)} · {row.to - row.from:.0} s"
+                            }
+                            if row.note.is_none() {
+                                span { class: "hl-score", title: "Intensidad frente al momento más fuerte", "{row.score}%" }
+                            }
                         }
-                        button {
-                            class: "tool hl-go", title: "Llevar el cabezal a este momento",
-                            onclick: {
-                                let monitor = c.monitor.clone();
-                                move |_| monitor.send(Cmd::Seek(from))
-                            },
-                            "{monitor::fmt_time(from)} · {to - from:.0} s"
+                        if let Some(note) = row.note.clone() {
+                            div { class: "hl-title", "{note.title}" }
+                            div { class: "hl-tags", "{tags(&note)}" }
+                            if !note.why.is_empty() {
+                                div { class: "hl-why", "{note.why}" }
+                            }
                         }
-                        span { class: "hl-score", title: "Intensidad frente al momento más fuerte", "{score}%" }
                     }
                 }
             }

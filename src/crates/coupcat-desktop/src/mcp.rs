@@ -242,7 +242,7 @@ fn answer(message: &Value, calls: &Sender<Call>) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "coupcat", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Edits the video project open in CoupCat. Call get_project first. Times are in seconds; track 1 is the background and higher numbers are drawn on top. Every edit can be reverted with undo. To find the moments of a long recording by what happens in it: transcribe it and read every page, use search_transcript for key words, find_highlights for loud reactions and get_frame to check, propose the moments to the user, then keep_ranges.",
+                "instructions": "Edits the video project open in CoupCat. Call get_project first. Times are in seconds; track 1 is the background and higher numbers are drawn on top. Every edit can be reverted with undo. To find the moments of a long recording by what happens in it: transcribe it and read every page, use search_transcript for key words, find_highlights for loud reactions (it brings what was said around each) and get_frame to check. A good moment has both narrative sense and emotion: start where the situation is set up and end after the reaction. Send them with propose_moments so the user chooses in CoupCat; use keep_ranges only if the user asks you to cut. Never make video files with other tools.",
             })
         }
         "ping" => json!({}),
